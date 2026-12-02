@@ -2,6 +2,10 @@
 # Annulo 的升级卡片按界面语言从这里取（没有这种语言用 en）；git tag 的说明只写英文，文件里没有这一版时才用它。
 # Upgrade notes, newest first: each entry has a version plus one note per language.
 
+- version: 0.16.1
+  zh: "在团队服务器、云端项目上，走浏览器的账号到点时电脑没连着就等电脑上线再发，不再记成发布失败（要新版 Annulo）。"
+  en: "On a team server or cloud project, a scheduled post for a browser-based account waits until a computer connects instead of failing (needs a newer Annulo)."
+
 - version: 0.16.0
   zh: "Facebook 已发布帖子可直接修改正文和话题；删除前可核对确认，平台成功后再同步本地记录。"
   en: "Edit published Facebook captions and hashtags, and confirm post deletion before updating local records after Facebook succeeds."

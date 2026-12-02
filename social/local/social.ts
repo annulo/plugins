@@ -247,6 +247,10 @@ export async function publishScheduled(input: { post_id: string }, ctx: any) {
   const ch = ctx.db.get('social_accounts', p.channel_id)
   const other = ch && elsewhere(ctx, ch)
   if (other) return { skipped: L(ctx, `在「${other}」上登录的，由那台电脑发`, `Logged in on "${other}"; that computer publishes it`) }
+  // 团队服务器、云端项目上：走浏览器的账号要一台连着的电脑，现在没有就等它上线再发（Annulo 标「等电脑上线」，不算失败）；
+  // 走官方 API 的照常在服务器上发。老版本 Annulo 没有 ctx.computer，照旧
+  if (ch && ch.auth_mode !== 'api' && ctx.computer && !ctx.computer.online)
+    throw ctx.computer.wait(L(ctx, `「${ch.name}」要用电脑上的浏览器发，现在没有连着的电脑：电脑上的 Annulo 连上后会自动发`, `"${ch.name}" posts through a browser on a computer and none is connected: it goes out once Annulo on a computer connects`))
   // 要发的文件是内容文件夹里的（引用，不是复制的一份）：到点先看还在不在、排期以后改过没有。改过了不自己发：记成失败写明原因，
   // 用户在页面上看过、点「重发」就发现在的版本（重发走 publish，不再查）
   const files = fileRefProblems(p, ctx)
