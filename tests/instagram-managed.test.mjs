@@ -50,10 +50,19 @@ test('network failure preserves login status; rejected credential expires it',as
 })
 // 托管发布：只经 ctx.connections.request 调契约 v2，不读本机口令、不开浏览器、不直连 Meta
 function publishing(ops = {}) {
- const ctx = context(), calls = [], files = new Map(), locks = new Set()
- Object.assign(ctx, { workspace: { annulo_api: 67 }, sleep: async () => {}, progress() {},
-  fs: { root: '/tmp/ig-work', kind: 'disk', mkdir() {}, stat: (p) => files.has(p) ? {} : null, read: (p) => files.get(p), write: (p, t) => files.set(p, t) },
-  async exec(cmd, args) { if (args[0] === '-c') return { code: 0, stdout: '' }; const [, a, t] = args; if (a === 'claim') { const e = locks.has(t); locks.add(t); return { code: 0, stdout: e ? 'exists' : 'created' } } if (a === 'release') { locks.delete(t); return { code: 0, stdout: '' } } assert.fail('tool ' + a) } })
+ const ctx = context(), calls = [], files = new Map(), versions = new Map()
+ let seq = 0
+ Object.assign(ctx, { workspace: { annulo_api: 75 }, sleep: async () => {}, progress() {},
+  fs: { root: '/tmp/ig-work', kind: 'disk', mkdir() {},
+    stat: (p) => files.has(p) ? { etag: versions.get(p) } : null,
+    read: (p) => files.get(p),
+    write(p, text, opts = {}) {
+      if (opts.create && files.has(p) || opts.etag && versions.get(p) !== opts.etag) throw Object.assign(new Error('write conflict'), { code: 'PRECONDITION' })
+      const etag = String(++seq); versions.set(p, etag); files.set(p, text)
+      return { etag }
+    },
+  },
+ })
  ctx.files = files; ctx.calls = calls
  ctx.connections.request = async (p, input) => {
   assert.equal(p, 'instagram'); calls.push(input)
@@ -123,9 +132,9 @@ test('managed prepare_only never submits; reconnected source only reads the old 
  assert.equal(last.operation,'operation.get');assert.equal(last.connection_id,'igc_one')
 })
 
-test('managed publish needs Annulo API 67',async()=>{
- const ctx=publishing();ctx.workspace.annulo_api=66;await ig.login(input,ctx);ctx.rows.set('post',{...post})
- await assert.rejects(()=>ig.publish({post_id:'post'},ctx),/API 67/)
+test('managed publish needs Annulo API 75',async()=>{
+ const ctx=publishing();ctx.workspace.annulo_api=74;await ig.login(input,ctx);ctx.rows.set('post',{...post})
+ await assert.rejects(()=>ig.publish({post_id:'post'},ctx),/API 75/)
  assert.ok(!ctx.calls.some(c=>c.operation.startsWith('media.')))
 })
 

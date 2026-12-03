@@ -21,7 +21,7 @@ function context() {
   const rows = new Map([['social_accounts', new Map([['account1', { id: 'account1', type: 'instagram', name: '@merry.liao', handle: 'merry.liao', platform_uid: 'browser123', instagram_user_id: uid, auth_mode: 'api', login_status: 'ok' }]])], ['social_posts', new Map([['post1', { id: 'post1', channel_id: 'account1', body: 'API test', tags: '[]', images: JSON.stringify([url]), status: 'approved' }]])]])
   const files = new Map(), locks = new Set()
   let n = 0
-  return { locale: 'en', workspace: { annulo_api: 64 }, files, locks, rows,
+  return { locale: 'en', workspace: { annulo_api: 75 }, files, locks, rows,
     secrets: { get: () => token }, progress() {}, log() {}, sleep: async () => {},
     browser: { open() { assert.fail('API path must not use a browser') } },
     db: {
@@ -33,13 +33,16 @@ function context() {
     fs: { root: '/tmp/ig-work', kind: 'disk', mkdir() {},
       stat(p) { return files.has(p) ? { etag: files.get(p).etag } : null },
       read(p) { return files.get(p).text },
-      write(p, text, opts = {}) { if (opts.etag) assert.equal(opts.etag, files.get(p)?.etag); const etag = String(++n); files.set(p,{text,etag}); return {etag} },
+      write(p, text, opts = {}) {
+        if (opts.create && files.has(p) || opts.etag && files.get(p)?.etag !== opts.etag) throw Object.assign(new Error('write conflict'), { code: 'PRECONDITION' })
+        const etag = String(++n); files.set(p, { text, etag })
+        if (p.endsWith('.lock')) { if (JSON.parse(text).expires) locks.add(p); else locks.delete(p) }
+        return { etag }
+      },
     },
     async exec(cmd, args, options) {
       if (args[0] === '-c') return {code:0,stdout:''}
       const action = args[1], target = args[2]
-      if (action === 'claim') { const exists = locks.has(target); locks.add(target); return {code:0,stdout:exists?'exists':'created'} }
-      if (action === 'release') { locks.delete(target); return {code:0,stdout:''} }
       if (action === 'upload') { assert.equal(options.env.CREGHT_API_HOST,'https://creght.cn'); assert.equal(Buffer.from(options.input,'base64').compare(Buffer.from(jpeg)),0); return {code:0,stdout:JSON.stringify({file_url:url})} }
       assert.fail('Unexpected local tool')
     },
@@ -91,6 +94,25 @@ test('concurrent calls acquire one atomic claim before creating or publishing',a
   assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
   assert.equal(calls.filter(c=>c.path.endsWith('/media')).length,1)
   assert.equal(submits(calls).length,1)
+})
+test('duplicate clicks are blocked even after the submission receipt is saved', async () => {
+  const ctx = context()
+  let entered, finish
+  const submitting = new Promise(resolve => { entered = resolve })
+  const held = new Promise(resolve => { finish = resolve })
+  const calls = graph(async c => {
+    if (c.path.endsWith('/media_publish')) { entered(); await held }
+  })
+  const first = social.publish({ post_id: 'post1' }, ctx)
+  await submitting
+  try {
+    await assert.rejects(social.publish({ post_id: 'post1' }, ctx), /being published/)
+    assert.equal(row(ctx).status, 'publishing')
+  } finally {
+    finish()
+    await first
+  }
+  assert.equal(submits(calls).length, 1)
 })
 test('failed table write after publishing recovers using durable receipt',async()=>{
   const ctx=context(),calls=graph();const update=ctx.db.update;let fail=true

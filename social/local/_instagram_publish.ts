@@ -3,12 +3,14 @@ import { publishManaged } from './_instagram_managed_publish'
 import { L } from './_i18n'
 import { postText } from './_instagram_spec'
 import { identity, authorizationError, checkApiLogin } from './_instagram_account'
-import { localImage, localTool, publicImage } from './_instagram_assets'
+import { localImage, publicImage } from './_instagram_assets'
 import { imageInput } from './_instagram_api'
 import { prepareImage, prepareVideo, publishImage, checkImage } from './instagram_test'
 import { publicVideo, videoProblems } from './_instagram_video'
+import { claimPublication, publicationPaths } from './_publication_lock'
+import { releaseMedia } from './_publication_media'
 
-type State = { version: 1; channel_id: string; container_id: string; source: string; caption: string; stage: 'prepared' | 'submitted' | 'published'; submitted_at?: string; media_id?: string; permalink?: string }
+type State = { version: 1; channel_id: string; container_id: string; source: string; caption: string; stage: 'prepared' | 'submitted' | 'published'; submitted_at?: string; media_id?: string; permalink?: string; shares?: string[] }
 const parse = (s: string, fallback: any) => { try { return JSON.parse(s) } catch { return fallback } }
 const now = () => new Date().toISOString()
 
@@ -32,13 +34,6 @@ export function apiProblems(p: any, ctx: any): string[] {
   return out
 }
 
-function paths(ctx: any, id: string) {
-  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !(ctx.workspace?.annulo_api >= 59) || !ctx.fs?.root || ctx.fs.kind === 's3') throw new Error(L(ctx, 'Instagram API 发布当前需要本机工作目录及 Annulo 能力版本 59 以上。', 'Instagram API publishing currently requires a local work folder and Annulo API 59 or later.'))
-  const dir = 'instagram-api-posts'
-  ctx.fs.mkdir(dir)
-  return { receipt: `${dir}/${id}.json`, lock: `${ctx.fs.root}/${dir}/${id}.lock` }
-}
-
 function load(ctx: any, path: string, channelId: string): State | null {
   if (!ctx.fs.stat(path)) return null
   const s = parse(ctx.fs.read(path), null)
@@ -49,10 +44,15 @@ function load(ctx: any, path: string, channelId: string): State | null {
 function save(ctx: any, path: string, p: any, state: State) {
   // Durable receipt precedes the UI table update; a table failure cannot lose a submission.
   ctx.fs.write(path, JSON.stringify(state, null, 2))
-  ctx.db.update('social_posts', p.id, { instagram_api_state: JSON.stringify(state), updated_at: now() })
+  const { shares, ...tableState } = state
+  ctx.db.update('social_posts', p.id, { instagram_api_state: JSON.stringify(tableState), updated_at: now() })
 }
 
 function done(ctx: any, p: any, result: any, state: State, path: string) {
+  if (result.published && result.media_id) {
+    releaseMedia(ctx, state.shares)
+    delete state.shares
+  }
   if (!result.published || !result.media_id || !result.permalink) throw new Error(L(ctx, '发布结果仍需核对。请使用「核对发布结果」或到 Instagram 主页查看，不要重新创建相同帖子。', 'The result still needs reconciliation. Use Check publishing result or inspect your Instagram profile; do not create a duplicate post.'))
   state.stage = 'published'; state.media_id = result.media_id; state.permalink = result.permalink
   save(ctx, path, p, state)
@@ -60,16 +60,13 @@ function done(ctx: any, p: any, result: any, state: State, path: string) {
   return { id: p.id, post_id: result.media_id, post_url: result.permalink, verified: true }
 }
 
-/** Single-image / Reel API route; never falls back to browser automation.
- * The atomic mkdir serializes runners. A submitted attempt retains its claim
- * permanently and can only be reconciled, even if the response or table write was lost.
- * A process crash before submission leaves a stale claim: inspect it manually,
- * never auto-expire a claim while a process could still be publishing. */
+/** A submitted attempt can only be reconciled, even if the response or
+ * table write was lost. The work-folder receipt survives releasing the lock. */
 export async function publishApi(input: { post_id: string; check_only?: boolean; prepare_only?: boolean }, ctx: any, ch: any) {
   // 统一登录的托管连接：凭据在 creght，经契约 v2 发（_instagram_managed_publish.ts）
   if (isManagedInstagram(ch)) return publishManaged(input, ctx, ch)
   const p = ctx.db.get('social_posts', input.post_id)
-  const path = paths(ctx, p.id)
+  const path = publicationPaths(ctx, 'instagram-api-posts', p.id)
   let state = load(ctx, path.receipt, ch.id)
   if (p.status === 'published' && p.post_id && p.post_url && !input.check_only) return { id: p.id, post_id: p.post_id, post_url: p.post_url, already_published: true }
   const reconcile = async () => {
@@ -77,20 +74,20 @@ export async function publishApi(input: { post_id: string; check_only?: boolean;
     const result = await checkImage({ container_id: state.container_id }, ctx)
     return done(ctx, p, result, state, path.receipt)
   }
-  if (input.check_only || (state && state.stage !== 'prepared')) {
+  if (input.check_only) {
     try { return await reconcile() } catch (e: any) { authorizationError(ctx, ch, e); ctx.db.update('social_posts', p.id, { status: 'failed', error: e.message, updated_at: now() }); throw e }
   }
   // 排期（scheduled）由 Annulo 到点调 social.publishScheduled 发：Instagram API 自己不支持定时，本机到点再提交
-  if (!['approved', 'scheduled', 'failed'].includes(p.status)) throw new Error(L(ctx, '请先审核内容再发布。', 'Approve the content before publishing.'))
-  const bad = apiProblems(p, ctx)
-  if (bad.length) throw new Error(bad.join('; '))
-  const locked = await localTool(ctx, 'claim', path.lock)
-  if (locked !== 'created') throw new Error(L(ctx, '这条内容正在发布或有未完成记录，请先核对发布结果。', 'This post is publishing or has an unfinished attempt; check its result first.'))
-  let keepClaim = false
+  if (!state || state.stage === 'prepared') {
+    if (!['approved', 'scheduled', 'failed', 'publishing'].includes(p.status)) throw new Error(L(ctx, '请先审核内容再发布。', 'Approve the content before publishing.'))
+    const bad = apiProblems(p, ctx)
+    if (bad.length) throw new Error(bad.join('; '))
+  }
+  const claim = claimPublication(ctx, path.lock)
   try {
     // Another completed request may have written a receipt while this one waited.
     state = load(ctx, path.receipt, ch.id)
-    if (state && state.stage !== 'prepared') { keepClaim = true; return await reconcile() }
+    if (state && state.stage !== 'prepared') return await reconcile()
     await checkApiLogin(ch, ctx)
     ctx.db.update('social_posts', p.id, { status: 'publishing', claimed_at: now(), error: null })
     const video = String(p.video ?? '').trim()
@@ -101,10 +98,14 @@ export async function publishApi(input: { post_id: string; check_only?: boolean;
     }
     if (!state || state.source !== source || state.caption !== caption) {
       ctx.progress?.({ message: video ? L(ctx, '正在上传视频并准备 Instagram Reel…', 'Uploading the video and preparing the Instagram Reel…') : L(ctx, '正在检查图片并准备 Instagram 发布…', 'Checking the image and preparing Instagram publishing…') })
+      const shares: string[] = []
+      const remember = (id: string) => shares.push(id)
+      const url = video ? await publicVideo(ctx, ch, source, remember) : await publicImage(ctx, ch, source, { remember })
+      const info = { ...identity(ch), caption, ...(shares.length ? { media_source: source } : {}) }
       const prepared = video
-        ? await prepareVideo({ ...identity(ch), video_url: await publicVideo(ctx, ch, source), caption }, ctx)
-        : await prepareImage({ ...identity(ch), image_url: await publicImage(ctx, ch, source), caption }, ctx)
-      state = { version: 1, channel_id: ch.id, container_id: prepared.container_id, source, caption, stage: 'prepared' }
+        ? await prepareVideo({ ...info, video_url: url }, ctx)
+        : await prepareImage({ ...info, image_url: url }, ctx)
+      state = { version: 1, channel_id: ch.id, container_id: prepared.container_id, source, caption, stage: 'prepared', shares }
       save(ctx, path.receipt, p, state)
     }
     // Meta 处理视频要一阵（几十秒到几分钟），最多等 5 分钟；没好就不发，下次点发布接着用这个容器，不重新上传
@@ -123,8 +124,8 @@ export async function publishApi(input: { post_id: string; check_only?: boolean;
       ctx.db.update('social_posts', p.id, { status: 'approved', claimed_at: null, error: null, updated_at: now() })
       return { id: p.id, container_id: state.container_id, ready: true, published: false, dry_run: true }
     }
+    claim.renew()
     state.stage = 'submitted'; state.submitted_at = now()
-    keepClaim = true // persistence failure is also check-only, conservatively
     save(ctx, path.receipt, p, state)
     ctx.progress?.({ message: L(ctx, '正在提交 Instagram 发布并核对帖子链接…', 'Publishing to Instagram and checking the post link…') })
     return done(ctx, p, await publishImage({ container_id: state.container_id, confirm_publish: true }, ctx), state, path.receipt)
@@ -133,6 +134,6 @@ export async function publishApi(input: { post_id: string; check_only?: boolean;
     ctx.db.update('social_posts', p.id, { status: 'failed', error: String(e?.message || 'Instagram publishing failed'), updated_at: now() })
     throw e
   } finally {
-    if (!keepClaim) await localTool(ctx, 'release', path.lock)
+    claim.release()
   }
 }

@@ -3,9 +3,11 @@ import { linkInBody, pickImages, planPatch, sourceOf } from './_source'
 import { TH, mediaOf, postText, problems, threadsLen, topicOf, type MediaItem } from './_threads_spec'
 import { ThreadsError, accountInput, containerStatus, createContainer, followersCount, identify, listPosts, mediaInfo, mediaInsights, publishContainer, recent, tokenFor, tokenOf, verify, whoIs, type Account } from './_threads_api'
 import { collectPages, localDay, recordDay, todayRows, unlinkedPosts, matchUnlinked, linkPatch } from './_snapshot'
-import { localImage, localTool, publicImage } from './_instagram_assets'
+import { localImage, publicImage } from './_instagram_assets'
 import { localFile, parseHost, uploadAsset } from './_creght_asset'
 import { imageInput } from './_instagram_api'
+import { claimPublication, publicationPaths } from './_publication_lock'
+import { releaseMedia, shareVideo, type RememberShare } from './_publication_media'
 
 export { problems as draftProblems } from './_threads_spec'
 
@@ -28,7 +30,7 @@ export { problems as draftProblems } from './_threads_spec'
 // 官方授权的口令由 Annulo 保存、到期前自动续期（api_credential = threads_oauth）。
 
 type Post = { id: string; channel_id: string; article_id: string; title: string; body: string; tags: string; images: string; media?: string; video?: string; status: string; post_id?: string; post_url?: string; threads_api_state?: string }
-type State = { version: 1; channel_id: string; container_id: string; text: string; topic: string; image: string; video?: string; stage: 'prepared' | 'submitted' | 'published'; submitted_at?: string; media_id?: string; permalink?: string; media?: MediaItem[]; children?: (string | null)[] }
+type State = { version: 1; channel_id: string; container_id: string; text: string; topic: string; image: string; video?: string; stage: 'prepared' | 'submitted' | 'published'; submitted_at?: string; media_id?: string; permalink?: string; media?: MediaItem[]; children?: (string | null)[]; shares?: string[] }
 
 const now = () => new Date().toISOString()
 const parse = (s: any, fallback: any) => { try { const v = JSON.parse(s); return v ?? fallback } catch { return fallback } }
@@ -93,15 +95,17 @@ function imageProblems(ctx: any, images: string[]): string[] {
 }
 
 /** 视频的公开地址：公开的 https 地址原样给 Threads；这台电脑上的文件（local:… / 上传的 / 内容文件夹里的）先传到账号选的素材库 */
-async function publicVideo(ctx: any, ch: any, src: string): Promise<string> {
+async function publicVideo(ctx: any, ch: any, src: string, remember?: RememberShare): Promise<string> {
   if (/^https:\/\//.test(src)) return src
   if (/^http:\/\//.test(src)) throw new Error(L(ctx, 'Threads 只收 https 的视频地址', 'Threads only accepts https video URLs'))
+  const shared = await shareVideo(ctx, src, 'Threads', TH.videoMaxMB, remember)
+  if (shared) return shared
   if (/^(folder:|work:)/.test(src) && ctx.fs?.resolve) {
     const st = ctx.fs.resolve(src)
     if (st?.missing || st?.changed) throw new Error(L(ctx, '视频找不到或改过了，请重新选择后发布。', 'The video is missing or has changed; select it again.'))
   }
   const host = parseHost(ch.threads_media_host)
-  if (!host) throw new Error(L(ctx, '这是本机的视频，Threads 要从网上抓：到账号的「管理连接」选一个图片 / 视频素材库，或换成公开的 https 视频地址。', 'This video is on this computer and Threads fetches from the web: choose an asset library in Manage connection, or use a public https video URL.'))
+  if (!host) throw new Error(L(ctx, '视频没有可用的公网地址。请配置对象存储、公开 HTTPS 域名，或在账号的「管理连接」选择素材库。', 'There is no public URL for the video. Configure object storage or a public HTTPS domain, or select an asset library in Manage connection.'))
   const f = localFile(ctx, src)
   if (!/^video\/(mp4|quicktime|x-m4v)$/.test(f.type)) throw new Error(L(ctx, `Threads 视频要是 MP4 或 MOV（这个是 ${f.type || '未知类型'}）`, `Threads videos must be MP4 or MOV (this is ${f.type || 'an unknown type'})`))
   if (f.size > TH.videoMaxMB * 1024 * 1024) throw new Error(L(ctx, `视频 ${Math.round(f.size / 1048576)} MB，Threads 最大 ${TH.videoMaxMB} MB`, `The video is ${Math.round(f.size / 1048576)} MB; Threads allows up to ${TH.videoMaxMB} MB`))
@@ -111,7 +115,7 @@ async function publicVideo(ctx: any, ch: any, src: string): Promise<string> {
 
 /** 本机视频要先传到素材库：账号没选素材库就发不了（公开 https 地址不用） */
 function videoProblems(ctx: any, ch: any, video: string): string[] {
-  if (/^https?:\/\//.test(String(video).trim())) return []
+  if (/^https?:\/\//.test(String(video).trim()) || typeof ctx.fs?.share === 'function') return []
   return parseHost(ch?.threads_media_host) ? [] : [L(ctx, '这是本机的视频：到 Threads 账号的「管理连接」选一个素材库，发布时会自动传上去', 'This video is on this computer: choose an asset library in the Threads account\'s Manage connection; it is uploaded when publishing')]
 }
 
@@ -210,13 +214,6 @@ export async function checkLogin(input: { channel_id: string }, ctx: any) {
 
 // ---- 发布 ----
 
-function paths(ctx: any, id: string) {
-  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !(ctx.workspace?.annulo_api >= 59) || !ctx.fs?.root || ctx.fs.kind === 's3') throw new Error(L(ctx, 'Threads 发布要本机工作目录和 Annulo 能力版本 59 以上，请先更新 Annulo。', 'Threads publishing needs a local work folder and Annulo API 59 or later; update Annulo first.'))
-  const dir = 'threads-api-posts'
-  ctx.fs.mkdir(dir)
-  return { receipt: `${dir}/${id}.json`, lock: `${ctx.fs.root}/${dir}/${id}.lock` }
-}
-
 function load(ctx: any, path: string, channelId: string): State | null {
   if (!ctx.fs.stat(path)) return null
   const s = parse(ctx.fs.read(path), null)
@@ -228,11 +225,14 @@ function load(ctx: any, path: string, channelId: string): State | null {
 function store(ctx: any, path: string, postId: string, state: State) {
   // 先写工作目录里的回执，再写表：表写失败也丢不了「已经提交过」
   ctx.fs.write(path, JSON.stringify(state, null, 2))
-  ctx.db.update('social_posts', postId, { threads_api_state: JSON.stringify(state), updated_at: now() })
+  const { shares, ...tableState } = state
+  ctx.db.update('social_posts', postId, { threads_api_state: JSON.stringify(tableState), updated_at: now() })
 }
 
 function done(ctx: any, p: Post, state: State, path: string, media: { media_id: string; permalink: string }) {
   state.stage = 'published'; state.media_id = media.media_id; state.permalink = media.permalink
+  releaseMedia(ctx, state.shares)
+  delete state.shares
   store(ctx, path, p.id, state)
   ctx.db.update('social_posts', p.id, { status: 'published', post_id: media.media_id, post_url: media.permalink, published_at: state.submitted_at || now(), claimed_at: null, error: null, updated_at: now() })
   return { id: p.id, post_id: media.media_id, post_url: media.permalink, verified: true }
@@ -256,17 +256,22 @@ async function findPublished(ctx: any, p: Post, state: State, account: Account, 
  * 已经提交过的：读容器状态。PUBLISHED → 找回那一条；FINISHED → 没发出去（retry 时用同一个容器再发）；
  * IN_PROGRESS → 平台还在处理这次发布，不能当没发、不能换容器重发；ERROR / EXPIRED → 没发出去，返回 null 让调用方重新建容器。
  */
-async function reconcile(ctx: any, p: Post, state: State, path: string, account: Account, token: string, retry: boolean) {
+async function reconcile(ctx: any, p: Post, state: State, path: string, account: Account, token: string, renew?: () => void) {
   if (!state.container_id) throw new Error(L(ctx, '轮播还在准备素材，没有发布；请稍后再点发布。', 'The carousel is still preparing media; nothing was published. Publish again later.'))
   if (state.media_id) return done(ctx, p, state, path, await mediaInfo(ctx, state.media_id, token))
   const st = await containerStatus(ctx, state.container_id, token)
   if (st.status === 'PUBLISHED') return done(ctx, p, state, path, await mediaInfo(ctx, (await findPublished(ctx, p, state, account, token)).id, token))
   if (st.status === 'IN_PROGRESS') throw new Error(L(ctx, 'Threads 还在处理这条的发布，结果没出来。过几分钟再点「发布」核对结果，会接着用原来的容器，不会重发。', 'Threads is still processing this publication. Publish again in a few minutes to check the result; it reuses the same container, so nothing is posted twice.'))
-  if (st.status === 'FINISHED' && retry) {
+  if (st.status === 'FINISHED' && renew) {
+    renew()
     ctx.progress?.({ message: L(ctx, '上次没发出去，用同一个容器再发一次…', 'The last attempt did not go out; publishing the same container again…') })
     state.stage = 'submitted'; state.submitted_at = now()
     store(ctx, path, p.id, state)
-    return done(ctx, p, state, path, await mediaInfo(ctx, await publishContainer(ctx, account, token, state.container_id), token))
+    state.media_id = await publishContainer(ctx, account, token, state.container_id)
+    releaseMedia(ctx, state.shares)
+    delete state.shares
+    store(ctx, path, p.id, state)
+    return done(ctx, p, state, path, await mediaInfo(ctx, state.media_id, token))
   }
   if (st.status === 'FINISHED') throw new Error(L(ctx, '这条还没发出去（容器已就绪），点「发布」会用同一个容器发，不会重复。', 'Not published yet (the container is ready). Publish again; it reuses the same container, so nothing is posted twice.'))
   return null // ERROR / EXPIRED：没发出去，交回调用方重新建
@@ -290,22 +295,22 @@ export async function publish(input: { post_id: string; check_only?: boolean }, 
   if (!p) throw new Error(L(ctx, '没有这条帖子：', 'No such post: ') + input?.post_id)
   const ch = channel(ctx, p.channel_id)
   if (p.status === 'published' && p.post_url && !input.check_only) return { id: p.id, post_id: p.post_id, post_url: p.post_url, already_published: true }
-  const path = paths(ctx, p.id)
+  const path = publicationPaths(ctx, 'threads-api-posts', p.id)
   const account = identity(ch)
   if (input.check_only) {
     const state = load(ctx, path.receipt, ch.id)
     if (!state) throw new Error(L(ctx, '这条还没有发布记录', 'There is no publishing record for this post yet'))
-    const r = await reconcile(ctx, p, state, path.receipt, account, await tokenOf(ctx, ch), false)
+    const r = await reconcile(ctx, p, state, path.receipt, account, await tokenOf(ctx, ch))
     if (!r) throw new Error(L(ctx, '这条没有发出去，可以重新发布。', 'This post did not go out; you can publish it again.'))
     return r
   }
-  if (!['approved', 'scheduled', 'failed'].includes(p.status)) throw new Error(L(ctx, '先审核通过再发布', 'Approve the post before publishing'))
+  if (!['approved', 'scheduled', 'failed', 'publishing'].includes(p.status)) throw new Error(L(ctx, '先审核通过再发布', 'Approve the post before publishing'))
   const items = postMedia(p)
   const tags: string[] = parse(p.tags, [])
   const bad = postProblems(ctx, p, ch)
   if (bad.length) throw new Error(bad.join('；'))
 
-  if ((await localTool(ctx, 'claim', path.lock)) !== 'created') throw new Error(L(ctx, '这条正在发布，等它结束再看结果', 'This post is being published; wait for it to finish'))
+  const claim = claimPublication(ctx, path.lock)
   try {
     const token = await tokenOf(ctx, ch)
     await verify(ctx, account, token)
@@ -315,7 +320,7 @@ export async function publish(input: { post_id: string; check_only?: boolean }, 
     const sameContent = (s: State) => same(s.text, text) && s.topic === topic && JSON.stringify(s.media || mediaOf({ video: s.video, images: s.image ? [s.image] : [] })) === JSON.stringify(items)
     let state = load(ctx, path.receipt, ch.id)
     if (state && state.stage !== 'prepared') {
-      const r = await reconcile(ctx, p, state, path.receipt, account, token, sameContent(state))
+      const r = await reconcile(ctx, p, state, path.receipt, account, token, sameContent(state) ? claim.renew : undefined)
       if (r) return r
       state = null // 容器失败 / 过期：重新建
     }
@@ -327,8 +332,10 @@ export async function publish(input: { post_id: string; check_only?: boolean }, 
       if (items.length > 1) {
         state = { version: 1, channel_id: ch.id, container_id: '', text, topic, image, video, stage: 'prepared', media: items, children: items.map(() => null) }
       } else {
-        const media = video ? { video_url: await publicVideo(ctx, ch, video) } : image ? { image_url: await publicImage(ctx, ch, image, { host: ch.threads_media_host || '', platform: 'Threads' }) } : {}
-        state = { version: 1, channel_id: ch.id, container_id: await createContainer(ctx, account, token, { text, topic, ...media }), text, topic, image, video, stage: 'prepared' }
+        const shares: string[] = []
+        const remember = (id: string) => shares.push(id)
+        const media = video ? { video_url: await publicVideo(ctx, ch, video, remember) } : image ? { image_url: await publicImage(ctx, ch, image, { host: ch.threads_media_host || '', platform: 'Threads', remember }) } : {}
+        state = { version: 1, channel_id: ch.id, container_id: await createContainer(ctx, account, token, { text, topic, ...media }), text, topic, image, video, stage: 'prepared', shares }
       }
       store(ctx, path.receipt, p.id, state)
     }
@@ -338,7 +345,9 @@ export async function publish(input: { post_id: string; check_only?: boolean }, 
         let id = state.children[i]
         if (id && ['ERROR', 'EXPIRED'].includes((await containerStatus(ctx, id, token)).status)) id = null
         if (!id) {
-          const asset = item.kind === 'video' ? { video_url: await publicVideo(ctx, ch, item.url) } : { image_url: await publicImage(ctx, ch, item.url, { host: ch.threads_media_host || '', platform: 'Threads' }) }
+          const shares = state.shares ??= []
+          const remember = (id: string) => shares.push(id)
+          const asset = item.kind === 'video' ? { video_url: await publicVideo(ctx, ch, item.url, remember) } : { image_url: await publicImage(ctx, ch, item.url, { host: ch.threads_media_host || '', platform: 'Threads', remember }) }
           id = await createContainer(ctx, account, token, { text: '', ...asset, carousel_item: true })
           state.children[i] = id
           store(ctx, path.receipt, p.id, state)
@@ -349,11 +358,14 @@ export async function publish(input: { post_id: string; check_only?: boolean }, 
       store(ctx, path.receipt, p.id, state)
     }
     await waitReady(ctx, state.container_id, token, !!video)
+    claim.renew()
     state.stage = 'submitted'; state.submitted_at = now()
     store(ctx, path.receipt, p.id, state)
     ctx.progress?.({ message: L(ctx, '正在发布到 Threads…', 'Publishing to Threads…') })
     const mediaId = await publishContainer(ctx, account, token, state.container_id)
     state.media_id = mediaId
+    releaseMedia(ctx, state.shares)
+    delete state.shares
     store(ctx, path.receipt, p.id, state)
     return done(ctx, p, state, path.receipt, await mediaInfo(ctx, mediaId, token))
   } catch (e: any) {
@@ -361,7 +373,7 @@ export async function publish(input: { post_id: string; check_only?: boolean }, 
     ctx.db.update('social_posts', p.id, { status: 'failed', error: String(e?.message || 'Threads publishing failed'), updated_at: now() })
     throw e
   } finally {
-    await localTool(ctx, 'release', path.lock).catch(() => {})
+    claim.release()
   }
 }
 

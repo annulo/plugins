@@ -53,11 +53,11 @@ Instagram Login 与 Facebook Login 的令牌、权限名、API 主机不能混�
 
 在「网站和账号 → 添加账号 → Instagram → 官方 API」填写用户名、Instagram Login 用户 ID，并保存访问口令。已有密钥时口令留空；账号卡片可「检测授权」和「管理连接」，失效后在管理窗口更新口令。口令仅存本机密钥，不进入业务表或函数输入。
 
-本机图片需要在连接窗口选择已连接的 Creght 站点素材库，并已登录对应主机的 Creght CLI；图片上传为素材，不修改站点页面。也可以选择不上传、使用已公开的 HTTPS JPEG。单图要求由插件检查，不支持 PNG、多图、视频或自动排期；API 删除与数据采集也尚未接入。
+项目文件优先用 Annulo 的 `ctx.fs.share`（能力版本 75）生成临时 HTTPS 地址。Instagram 确认发出后释放，未能发出的分享由 Annulo 兜底清理。没有公网分享通道时，可用已有的 HTTPS JPEG，或者为桌面账号配置 Creght 素材库和 CLI 上传。单图须为 JPEG。
 
 **数据采集（2026-11-20 加）**：`social.collect` 对 API 账号不开浏览器，`local/_instagram_collect.ts` 读 `GET /<IG id>/media`（自带 `like_count`、`comments_count`，基础权限）、每条 `GET /<媒体 id>/insights?metric=views,likes,comments,saved,shares`（`instagram_business_manage_insights`，一次最多 50 条）、`GET /me?fields=followers_count`。insights 报权限错误时不算失败：只留点赞、评论，播放等不覆盖原来的数，结果带 `insights_missing: true` 和提示。帖子按媒体 id 对上；换成 API 以前浏览器方式采到的（post_id 是短码）按链接里的短码对上并改记媒体 id；都对不上按文案对。2026-11-20 用 @talizen_merry 实测：2 条 Reel 读到播放和分享，手动生成的口令有 insights 权限。
 
-**视频（Reel，2026-11-20 加）**：帖子的 `video` 有值就发成 Reel（`media_type=REELS`、`share_to_feed=true`，不带图片）。公开 https 地址原样交给 Meta；本机视频（`local:` / 上传的 / 内容文件夹引用）发布时用 `ctx.file` 流式传到账号选的同一个素材库（`_creght_asset.ts`，和 Threads 一样走 creght MCP 的 `asset_pre_upload`），所以本机视频也要先在「管理连接」里选素材库。发布前只查格式（MP4 / MOV）和大小（最大 300 MB）；时长（3 秒–15 分钟）、编码、画幅由 Meta 处理时报回来（容器 `ERROR`，提示换视频，重发会新建容器）。Meta 处理视频要一阵，最多等 5 分钟；还没好就不发，再点发布接着用已传好的容器，不重复上传、不重复发帖。暂不传封面（用平台默认帧）。代码在 `local/_instagram_video.ts`、`instagram_test.ts` 的 `prepareVideo`。
+**视频（Reel，2026-11-20 加）**：帖子的 `video` 有值就发成 Reel（`media_type=REELS`、`share_to_feed=true`，不带图片）。公开 https 地址原样交给 Meta；本机视频（`local:` / 上传的 / 内容文件夹引用）优先用 `ctx.fs.share`，没有可用的公网分享通道时再通过 `ctx.file` 和 creght MCP 上传到「管理连接」选定的素材库。发布前只查格式（MP4 / MOV）和大小（最大 300 MB）；时长（3 秒–15 分钟）、编码、画幅由 Meta 处理时报回来（容器 `ERROR`，提示换视频，重发会新建容器）。Meta 处理视频要一阵，最多等 5 分钟；还没好就不发，再点发布接着用已传好的容器，不重复上传、不重复发帖。暂不传封面（用平台默认帧）。代码在 `local/_instagram_video.ts`、`instagram_test.ts` 的 `prepareVideo`。
 
 程序入口为 `social/social.login({ type: 'instagram', mode: 'api', account_id, username, media_host? })`；`media_host` 为 `{ api_host, project_id, site_id }` 的 JSON 字符串。`publish.prepare({ article_id, channel_ids })` 准备内容中心发布记录，`social/social.publish({ post_id })` 发布并保存媒体 ID 和帖子链接。`social/instagram.preparePublication({ post_id })` 只上传图片并准备未发布容器，供发布前验收。
 

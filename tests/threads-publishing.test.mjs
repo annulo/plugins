@@ -19,15 +19,25 @@ const uid = '25812345678901234', container = '17999000111222333', media = '18000
 const token = 'THAA-private-test-token', permalink = 'https://www.threads.com/@merry.liao/post/DTest_123'
 const jpeg = new Uint8Array([255, 216, 255, 224, 0, 16, 255, 217])
 
+test('an expired claim recovers a crashed publishing row', async () => {
+  const ctx = context({ status: 'publishing' })
+  const path = 'threads-api-posts/post1.lock'
+  ctx.fs.write(path, JSON.stringify({ id: 'interrupted', expires: Date.now() - 1 }), { create: true })
+  const calls = graph()
+  await th.publish({ post_id: 'post1' }, ctx)
+  assert.equal(calls.filter(c => c.path.endsWith('/threads_publish')).length, 1)
+  assert.equal(JSON.parse(ctx.files.get(path)).expires, 0)
+})
+
 function context(post = {}) {
   const rows = new Map([
     ['social_accounts', new Map([['acc1', { id: 'acc1', type: 'threads', name: '@merry.liao', handle: 'merry.liao', platform_uid: uid, auth_mode: 'api', login_status: 'ok', threads_media_host: JSON.stringify({ api_host: 'https://creght.cn', project_id: 'p1', site_id: 's1' }) }]])],
     ['social_posts', new Map([['post1', { id: 'post1', channel_id: 'acc1', article_id: 'a1', title: 't', body: 'Hello Threads https://example.org/x', tags: '["webdesign"]', images: '[]', status: 'approved', ...post }]])],
     ['social_health', new Map()],
   ])
-  const files = new Map(), locks = new Set()
+  const files = new Map(), locks = new Set(), versions = new Map()
   let n = 0
-  return { locale: 'en', workspace: { annulo_api: 66 }, files, locks, rows,
+  return { locale: 'en', workspace: { annulo_api: 75 }, files, locks, rows,
     secrets: { get: (name) => (name === `THREADS_USER_TOKEN_${uid}` || name === 'THREADS_USER_TOKEN_PENDING' ? token : '') }, progress() {}, log() {}, sleep: async () => {},
     browser: { open() { assert.fail('Threads must not use a browser') } },
     db: {
@@ -38,12 +48,17 @@ function context(post = {}) {
       delete(t, id) { rows.get(t)?.delete(id) },
     },
     fs: { root: '/tmp/th-work', kind: 'disk', mkdir() {},
-      stat(p) { return files.has(p) ? {} : null }, read(p) { return files.get(p) }, write(p, text) { files.set(p, text) } },
+      stat(p) { return files.has(p) ? { etag: versions.get(p) } : null },
+      read(p) { return files.get(p) },
+      write(p, text, opts = {}) {
+        if (opts.create && files.has(p) || opts.etag && versions.get(p) !== opts.etag) throw Object.assign(new Error('write conflict'), { code: 'PRECONDITION' })
+        const etag = String(++n); versions.set(p, etag); files.set(p, text)
+        if (p.endsWith('.lock')) { if (JSON.parse(text).expires) locks.add(p); else locks.delete(p) }
+        return { etag }
+      } },
     async exec(cmd, args, options) {
       if (args[0] === '-c') return { code: 0, stdout: '' }
       const [, action, target] = args
-      if (action === 'claim') { const exists = locks.has(target); locks.add(target); return { code: 0, stdout: exists ? 'exists' : 'created' } }
-      if (action === 'release') { locks.delete(target); return { code: 0, stdout: '' } }
       if (action === 'upload') { assert.equal(target, 'p1/s1'); return { code: 0, stdout: JSON.stringify({ file_url: 'https://fsu.creght.com/site/1/img.jpg' }) } }
       assert.fail('Unexpected local tool')
     },

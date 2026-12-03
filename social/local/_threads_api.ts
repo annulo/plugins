@@ -78,7 +78,7 @@ export async function request(ctx: any, path: string, token: string, params: Rec
     const code = Number.isSafeInteger(body.error?.code) ? body.error.code : 0
     const subcode = Number.isSafeInteger(body.error?.error_subcode) ? body.error.error_subcode : 0
     // 平台给的 error_user_msg / message 是给人看的说明，不含口令；截短了带上，方便知道为什么被拒（链接超限、图片抓不到…）
-    const said = String(body.error?.error_user_msg || body.error?.message || '').replace(/[A-Za-z0-9_-]{40,}/g, '…').slice(0, 200)
+    const said = safeMetaMessage(body.error?.error_user_msg || body.error?.message)
     const expired = code === 190 || response.status === 401
     const permission = [10, 200].includes(code)
     const hint = expired
@@ -89,6 +89,10 @@ export async function request(ctx: any, path: string, token: string, params: Rec
     throw new ThreadsError(`${hint}${said ? ' ' + said : ''} (HTTP ${response.status}; code ${code}${subcode ? `/${subcode}` : ''})`, expired ? 'expired' : permission ? 'permission' : 'restricted')
   }
   return body
+}
+
+function safeMetaMessage(value: unknown): string {
+  return String(value ?? '').replace(/https?(?::\/\/|%3a%2f%2f)[^\s<>"']+/gi, '[URL]').replace(/[A-Za-z0-9_-]{40,}/g, '…').slice(0, 200)
 }
 
 /** 口令是哪个账号：{ account_id, username } */
@@ -129,7 +133,7 @@ export async function createContainer(ctx: any, account: Account, token: string,
 export async function containerStatus(ctx: any, id: string, token: string): Promise<{ status: string; error_message?: string }> {
   const body = await request(ctx, `/${numericId(id)}`, token, { fields: 'status,error_message' })
   if (!['IN_PROGRESS', 'FINISHED', 'ERROR', 'EXPIRED', 'PUBLISHED'].includes(body.status)) throw new Error('Invalid Threads container status')
-  return { status: body.status, ...(typeof body.error_message === 'string' ? { error_message: body.error_message } : {}) }
+  return { status: body.status, ...(typeof body.error_message === 'string' ? { error_message: safeMetaMessage(body.error_message) } : {}) }
 }
 
 export async function publishContainer(ctx: any, account: Account, token: string, containerId: string): Promise<string> {

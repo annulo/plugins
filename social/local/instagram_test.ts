@@ -9,6 +9,7 @@ type Receipt = Account & {
   // One of the two: image_url for a single image, video_url for a Reel.
   image_url?: string
   video_url?: string
+  media_source?: string
   caption: string
   created_at: string
   stage: 'prepared' | 'submitted' | 'published'
@@ -35,7 +36,9 @@ function load(ctx: any, containerId: string): Saved {
   if (r?.version !== 1 || r.container_id !== containerId || !['prepared', 'submitted', 'published'].includes(r.stage) ||
       typeof r.created_at !== 'string' || !Number.isFinite(Date.parse(r.created_at))) throw new Error('Invalid Instagram test receipt')
   const account = accountInput(r)
-  const content = r.video_url ? videoInput(ctx, r.video_url, r.caption) : imageInput(ctx, r.image_url, r.caption)
+  const content = r.media_source && localMediaSource(r.media_source) && typeof r.caption === 'string'
+    ? { media_source: r.media_source, caption: r.caption }
+    : r.video_url ? videoInput(ctx, r.video_url, r.caption) : imageInput(ctx, r.image_url, r.caption)
   // Read a whitelist so a manually edited receipt cannot copy arbitrary fields
   // (especially credentials) into responses or subsequent persisted updates.
   const receipt: Receipt = { version: 1, ...account, ...content, container_id: containerId, created_at: r.created_at, stage: r.stage }
@@ -47,6 +50,10 @@ function load(ctx: any, containerId: string): Saved {
   if (r.permalink && typeof r.permalink === 'string' && /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel)\/[A-Za-z0-9_-]+\/?$/.test(r.permalink)) receipt.permalink = r.permalink
   if ((r.stage === 'submitted' && !receipt.submitted_at) || (r.stage === 'published' && !receipt.media_id)) throw new Error('Invalid Instagram test receipt')
   return { path, etag: stat.etag, receipt }
+}
+
+function localMediaSource(source: string) {
+  return /^(?:folder:|work:|local:|\/_(?:annulo|shuttle)\/uploaded\/).+/.test(source)
 }
 
 function save(ctx: any, saved: Saved): void {
@@ -65,7 +72,7 @@ export async function verifyAccount(input: AccountInput, ctx: any) {
 
 /** Creates an unpublished, single-image container. Meta fetches image_url.
  * Repeating this call creates another unpublished container, never a post. */
-export async function prepareImage(input: AccountInput & { image_url: string; caption: string }, ctx: any) {
+export async function prepareImage(input: AccountInput & { image_url: string; caption: string; media_source?: string }, ctx: any) {
   runtime(ctx)
   const account = accountInput(input)
   const content = imageInput(ctx, input.image_url, input.caption)
@@ -77,7 +84,8 @@ export async function prepareImage(input: AccountInput & { image_url: string; ca
   const path = `${directory}/${container_id}.json`
   // A duplicate ID from the remote API must never overwrite an earlier attempt.
   if (ctx.fs.stat(path)) throw new Error('Instagram returned an existing container; its receipt was preserved')
-  const receipt: Receipt = { version: 1, ...account, ...content, container_id, created_at: new Date().toISOString(), stage: 'prepared' }
+  const media = input.media_source && localMediaSource(input.media_source) ? { media_source: input.media_source, caption: content.caption } : content
+  const receipt: Receipt = { version: 1, ...account, ...media, container_id, created_at: new Date().toISOString(), stage: 'prepared' }
   ctx.fs.write(path, JSON.stringify(receipt, null, 2) + '\n')
   return { ...receipt, receipt_path: path, published: false }
 }
@@ -85,7 +93,7 @@ export async function prepareImage(input: AccountInput & { image_url: string; ca
 /** Creates an unpublished Reel container (media_type=REELS). Meta fetches video_url
  * and processes it for a while: poll checkImage until FINISHED before publishing.
  * share_to_feed keeps the Reel on the profile grid, like a normal post. */
-export async function prepareVideo(input: AccountInput & { video_url: string; caption: string }, ctx: any) {
+export async function prepareVideo(input: AccountInput & { video_url: string; caption: string; media_source?: string }, ctx: any) {
   runtime(ctx)
   const account = accountInput(input)
   const content = videoInput(ctx, input.video_url, input.caption)
@@ -96,7 +104,8 @@ export async function prepareVideo(input: AccountInput & { video_url: string; ca
   const container_id = numericId(body.id)
   const path = `${directory}/${container_id}.json`
   if (ctx.fs.stat(path)) throw new Error('Instagram returned an existing container; its receipt was preserved')
-  const receipt: Receipt = { version: 1, ...account, ...content, container_id, created_at: new Date().toISOString(), stage: 'prepared' }
+  const media = input.media_source && localMediaSource(input.media_source) ? { media_source: input.media_source, caption: content.caption } : content
+  const receipt: Receipt = { version: 1, ...account, ...media, container_id, created_at: new Date().toISOString(), stage: 'prepared' }
   ctx.fs.write(path, JSON.stringify(receipt, null, 2) + '\n')
   return { ...receipt, receipt_path: path, published: false }
 }

@@ -9,21 +9,16 @@
 
 import { L } from './_i18n'
 import { postText } from './_instagram_spec'
-import { localTool, publicImage } from './_instagram_assets'
+import { publicImage } from './_instagram_assets'
 import { publicVideo } from './_instagram_video'
+import { claimPublication, publicationPaths } from './_publication_lock'
+import { releaseMedia } from './_publication_media'
 
-type State = { version: 2; kind: 'managed'; channel_id: string; connection_id: string; operation_id: string; container_id?: string; source: string; caption: string; stage: 'preparing' | 'prepared' | 'submitted' | 'unknown' | 'published'; submitted_at?: string; media_id?: string; permalink?: string }
+type State = { version: 2; kind: 'managed'; channel_id: string; connection_id: string; operation_id: string; container_id?: string; source: string; caption: string; stage: 'preparing' | 'prepared' | 'submitted' | 'unknown' | 'published'; submitted_at?: string; media_id?: string; permalink?: string; shares?: string[] }
 
 const parse = (s: string, fallback: any) => { try { return JSON.parse(s) } catch { return fallback } }
 const now = () => new Date().toISOString()
 const PERMALINK = /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+\/?(?:\?[^\s#]*)?$/
-
-function paths(ctx: any, id: string) {
-  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id) || !(ctx.workspace?.annulo_api >= 67) || !ctx.fs?.root || ctx.fs.kind === 's3') throw new Error(L(ctx, 'Instagram 授权连接发布需要本机工作目录和 Annulo 能力版本 67 以上，请先更新 Annulo。', 'Publishing through an authorized Instagram connection needs a local work folder and Annulo API 67 or later; update Annulo first.'))
-  const dir = 'instagram-api-posts'
-  ctx.fs.mkdir(dir)
-  return { receipt: `${dir}/${id}.json`, lock: `${ctx.fs.root}/${dir}/${id}.lock` }
-}
 
 function load(ctx: any, path: string, ch: any): State | null {
   if (!ctx.fs.stat(path)) return null
@@ -35,7 +30,8 @@ function load(ctx: any, path: string, ch: any): State | null {
 function save(ctx: any, path: string, postId: string, state: State) {
   // 先写工作目录里的回执，再写表：表写失败也丢不了 operation_id
   ctx.fs.write(path, JSON.stringify(state, null, 2))
-  ctx.db.update('social_posts', postId, { instagram_api_state: JSON.stringify(state), updated_at: now() })
+  const { shares, ...tableState } = state
+  ctx.db.update('social_posts', postId, { instagram_api_state: JSON.stringify(tableState), updated_at: now() })
 }
 
 function newOperationId(postId: string) {
@@ -46,7 +42,7 @@ function newOperationId(postId: string) {
 }
 
 async function call(ctx: any, ch: any, state: State | null, operation: string, input: Record<string, unknown> = {}) {
-  if (!ctx.connections?.request) throw new Error(L(ctx, '请先更新 Annulo。', 'Update Annulo first.'))
+  if (!ctx.connections?.request) throw new Error(L(ctx, '当前运行环境无法使用 Instagram 托管授权连接。请在项目的「连接」中确认授权后重试。', 'Instagram managed connections are unavailable here. Check the authorization in the project’s Connections settings and try again.'))
   // 未决的发布只按原来的连接查：重新授权出来的新连接不接管旧的 operation
   const connection_id = state?.connection_id || ch.instagram_connection_id
   return ctx.connections.request('instagram', { connection_id, asset_id: ch.instagram_user_id, operation, operation_id: state?.operation_id || `read_${Date.now()}`, input })
@@ -59,6 +55,8 @@ function done(ctx: any, p: any, state: State, path: string, r: any) {
     throw new Error(L(ctx, 'Instagram 还没确认这条发出去没有。过几分钟再点「发布」核对结果（会用同一个发布编号，不会重发）；也可以先到 Instagram 主页看一下。', 'Instagram has not confirmed whether this was published. Publish again in a few minutes to check (it reuses the same operation ID, so nothing is posted twice), or check your Instagram profile.'))
   }
   state.stage = 'published'; state.media_id = String(r.media_id); state.permalink = String(r.permalink)
+  releaseMedia(ctx, state.shares)
+  delete state.shares
   save(ctx, path, p.id, state)
   ctx.db.update('social_posts', p.id, { status: 'published', post_id: state.media_id, post_url: state.permalink, published_at: state.submitted_at || now(), claimed_at: null, error: null, updated_at: now() })
   return { id: p.id, post_id: state.media_id, post_url: state.permalink, verified: true }
@@ -73,7 +71,7 @@ function authError(ctx: any, ch: any, e: any) {
 export async function publishManaged(input: { post_id: string; check_only?: boolean; prepare_only?: boolean }, ctx: any, ch: any) {
   const p = ctx.db.get('social_posts', input.post_id)
   if (p.status === 'published' && p.post_id && p.post_url && !input.check_only) return { id: p.id, post_id: p.post_id, post_url: p.post_url, already_published: true }
-  const path = paths(ctx, p.id)
+  const path = publicationPaths(ctx, 'instagram-api-posts', p.id)
   if (input.check_only) {
     const state = load(ctx, path.receipt, ch)
     if (!state) throw new Error(L(ctx, '这条还没有发布记录', 'There is no publishing record for this post yet'))
@@ -81,8 +79,8 @@ export async function publishManaged(input: { post_id: string; check_only?: bool
     const r = await call(ctx, ch, state, 'operation.get')
     return done(ctx, p, state, path.receipt, r)
   }
-  if (!['approved', 'scheduled', 'failed'].includes(p.status)) throw new Error(L(ctx, '请先审核内容再发布。', 'Approve the content before publishing.'))
-  if ((await localTool(ctx, 'claim', path.lock)) !== 'created') throw new Error(L(ctx, '这条正在发布，等它结束再看结果', 'This post is being published; wait for it to finish'))
+  if (!['approved', 'scheduled', 'failed', 'publishing'].includes(p.status)) throw new Error(L(ctx, '请先审核内容再发布。', 'Approve the content before publishing.'))
+  const claim = claimPublication(ctx, path.lock)
   try {
     ctx.db.update('social_posts', p.id, { status: 'publishing', claimed_at: now(), error: null })
     const video = String(p.video ?? '').trim()
@@ -94,6 +92,7 @@ export async function publishManaged(input: { post_id: string; check_only?: bool
       ctx.progress?.({ message: L(ctx, '上次的发布结果没确认，正在核对…', 'Checking the result of the last attempt…') })
       // 之后重新授权过（连接换了）：旧连接只能查记录，不能再调 Meta
       const moved = state.connection_id !== ch.instagram_connection_id
+      if (!moved) claim.renew()
       state.stage = 'submitted'
       return done(ctx, p, state, path.receipt, await call(ctx, ch, state, moved ? 'operation.get' : 'media.publish', moved ? {} : { container_id: state.container_id }))
     }
@@ -105,8 +104,10 @@ export async function publishManaged(input: { post_id: string; check_only?: bool
     } else state = null
     if (!state) {
       ctx.progress?.({ message: video ? L(ctx, '正在上传视频并准备 Instagram Reel…', 'Uploading the video and preparing the Instagram Reel…') : L(ctx, '正在上传图片并准备 Instagram 发布…', 'Uploading the image and preparing Instagram publishing…') })
-      const media_url = video ? await publicVideo(ctx, ch, source) : await publicImage(ctx, ch, source)
-      state = { version: 2, kind: 'managed', channel_id: ch.id, connection_id: ch.instagram_connection_id, operation_id: newOperationId(p.id), source, caption, stage: 'preparing' }
+      const shares: string[] = []
+      const remember = (id: string) => shares.push(id)
+      const media_url = video ? await publicVideo(ctx, ch, source, remember) : await publicImage(ctx, ch, source, { remember })
+      state = { version: 2, kind: 'managed', channel_id: ch.id, connection_id: ch.instagram_connection_id, operation_id: newOperationId(p.id), source, caption, stage: 'preparing', shares }
       save(ctx, path.receipt, p.id, state)
       const r = await call(ctx, ch, state, 'media.prepare', { kind: video ? 'reel' : 'image', media_url, caption })
       if (!/^\d{1,32}$/.test(String(r?.container_id ?? ''))) throw new Error('Invalid Instagram container')
@@ -128,6 +129,7 @@ export async function publishManaged(input: { post_id: string; check_only?: bool
       ctx.db.update('social_posts', p.id, { status: 'approved', claimed_at: null, error: null, updated_at: now() })
       return { id: p.id, container_id: state.container_id, ready: true, published: false, dry_run: true }
     }
+    claim.renew()
     state.stage = 'submitted'; state.submitted_at = now()
     save(ctx, path.receipt, p.id, state)
     ctx.progress?.({ message: L(ctx, '正在发布到 Instagram…', 'Publishing to Instagram…') })
@@ -137,6 +139,6 @@ export async function publishManaged(input: { post_id: string; check_only?: bool
     ctx.db.update('social_posts', p.id, { status: 'failed', error: String(e?.message || 'Instagram publishing failed'), updated_at: now() })
     throw e
   } finally {
-    await localTool(ctx, 'release', path.lock).catch(() => {})
+    claim.release()
   }
 }
