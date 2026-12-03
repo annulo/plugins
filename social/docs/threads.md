@@ -32,9 +32,9 @@
 - 话题只 1 个，走 `topic_tag` 参数（1–50 字，不能有 `.` `&`），**不接在正文里**：文档说正文里的 `#话题` 只是兼容老写法。
 - 接了 `TEXT`、`IMAGE`、`VIDEO` 和 `CAROUSEL`。轮播支持 2–20 个图片、视频或混排，保持 `media` 顺序；只有图片时沿用 `images` 顺序。官方依据：https://developers.facebook.com/documentation/threads/posts/ （2026-11-26 核对）。`link_attachment`、GIF 以后按需加。
 - 视频（官方规格）：MP4 / MOV（moov 在前、没有 edit list），H.264 或 HEVC，AAC 音频，23–60 帧，宽最多 1920，画幅 0.01:1–10:1（建议 9:16），最长 300 秒，最大 1 GB。本机读不到时长、编码、画幅，发布前只查格式（扩展名 / 文件类型）和大小，别的由平台处理时报回来（容器 `ERROR` + `error_message`，比如 `INVALID_DURATION`）。接口没有封面参数，所以字段表里 `videoCover: false`。`media` 有内容时按它的完整顺序发布；只有旧 `video` 字段时仍只发该视频，兼容旧数据。
-- 本机或项目里的媒体（`local:…`、`/_annulo/uploaded/…`、`folder:` / `work:`）用 Annulo 的 `ctx.fs.share`（能力版本 75）给 Threads 临时 HTTPS 地址。完整轮播发布成功后释放各项分享；失败的分享由 Annulo 到期收回。公开的 HTTPS 视频地址原样交给 Threads。
+- 本机或项目里的媒体（`local:…`、`/_annulo/uploaded/…`、`folder:` / `work:`）在支持 `ctx.fs.share` 的 Annulo 上用临时 HTTPS 地址。完整轮播发布成功后释放各项分享；失败的分享由 Annulo 到期收回。公开的 HTTPS 视频地址原样交给 Threads。
 - 视频处理：每 10 秒查一次容器，最多 5 分钟（平台建议每分钟一次、最多 5 分钟）；还没好就报错不发，回执留着 `prepared`，下次点发布接着用同一个容器，不重传。没发的容器 `ERROR` / `EXPIRED` 时下次重新建。
-- 图片暂时只收 JPEG。Annulo 没有可用的公网分享通道时，用账号选的 Creght 素材库上传。图片经 creght CLI，视频经 creght MCP 和 `ctx.file` 流式上传。
+- 图片暂时只收 JPEG。没有 `ctx.fs.share` 的桌面版，或 Annulo 没有可用的公网分享通道时，用账号选的 Creght 素材库上传。图片经 creght CLI，视频经 creght MCP 和 `ctx.file` 流式上传。
 - 有链接的帖子默认不配图：纯文字帖的第一个链接 Threads 会显示成预览卡，引流效果比一张图 + 一行链接好。
 
 ## 发布：两步 + 回执，丢了能找回、不会重发
@@ -47,7 +47,7 @@
 
 回执保留 version 1 兼容旧单素材记录；轮播另存 `media` 和对应 `children`，父容器创建前 container_id 为空且只能处于 prepared。
 
-回执（容器 id、阶段、媒体 id、帖子链接）先写工作目录 `threads-api-posts/<post_id>.json`，再写 `social_posts.threads_api_state`。磁盘和对象存储都用 `ctx.fs` 条件写锁定同一条帖子。异常中断留下的新锁在两小时后可恢复；旧版本留下的锁目录需要先核对平台结果，再清理。
+回执（容器 id、阶段、媒体 id、帖子链接）先写工作目录 `threads-api-posts/<post_id>.json`，再写 `social_posts.threads_api_state`。能力版本 75 起，磁盘和对象存储都能用 `ctx.fs` 条件写锁定同一条帖子；异常中断留下的新锁在两小时后可恢复。较早的桌面版沿用本地锁目录，清理旧锁前先核对平台结果。
 
 和 Instagram 不同的地方：**同一个容器只能发布一次**，所以结果丢了（网络断、Annulo 退出）不用永久锁住：
 

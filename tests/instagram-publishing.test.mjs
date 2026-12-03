@@ -72,6 +72,30 @@ test('formal publish route persists media/link, supports repeated readback, neve
   assert.equal(submits(calls).length,1)
   assert.equal(JSON.stringify([...ctx.files.values()]).includes(token),false)
 })
+test('API 67 preserves the desktop image upload and submitted claim', async () => {
+  const ctx = context(), actions = []
+  ctx.workspace.annulo_api = 67
+  ctx.db.update('social_accounts', 'account1', { instagram_media_host: '{"api_host":"https://creght.cn","project_id":"p1","site_id":"s1"}' })
+  ctx.db.update('social_posts', 'post1', { images: '["/_annulo/uploaded/0123456789abcdef0123456789abcdef.jpg"]' })
+  const exec = ctx.exec
+  ctx.exec = async (cmd, args, opts) => {
+    const [, action, path] = args
+    if (action === 'claim') {
+      assert.equal(path, '/tmp/ig-work/instagram-api-posts/post1.lock')
+      actions.push(action)
+      return { code: 0, stdout: 'created' }
+    }
+    if (action === 'upload') actions.push(action)
+    return exec(cmd, args, opts)
+  }
+  const calls = graph()
+  await social.publish({ post_id: 'post1' }, ctx)
+  await social.publish({ post_id: 'post1', check_only: true }, ctx)
+  assert.equal(calls.find(c => c.path === `/${uid}/media`).body.get('image_url'), url)
+  assert.deepEqual(actions, ['claim', 'upload'])
+  assert.equal(ctx.files.has('instagram-api-posts/post1.lock'), false)
+  assert.equal(submits(calls).length, 1)
+})
 test('formal preparation creates no public post and reuses its container when approved',async()=>{
   const ctx=context(),calls=graph()
   const prepared=await ig.preparePublication({post_id:'post1'},ctx)

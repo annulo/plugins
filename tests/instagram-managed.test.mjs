@@ -132,10 +132,28 @@ test('managed prepare_only never submits; reconnected source only reads the old 
  assert.equal(last.operation,'operation.get');assert.equal(last.connection_id,'igc_one')
 })
 
-test('managed publish needs Annulo API 75',async()=>{
- const ctx=publishing();ctx.workspace.annulo_api=74;await ig.login(input,ctx);ctx.rows.set('post',{...post})
- await assert.rejects(()=>ig.publish({post_id:'post'},ctx),/API 75/)
+test('managed publish needs Annulo API 67',async()=>{
+ const ctx=publishing();ctx.workspace.annulo_api=66;await ig.login(input,ctx);ctx.rows.set('post',{...post})
+ await assert.rejects(()=>ig.publish({post_id:'post'},ctx),/API 67/)
  assert.ok(!ctx.calls.some(c=>c.operation.startsWith('media.')))
+})
+
+test('API 74 publishes through a managed connection with the desktop lock', async () => {
+ const ctx = publishing(), actions = []
+ ctx.workspace.annulo_api = 74
+ ctx.exec = async (_cmd, args) => {
+  if (args[0] === '-c') return { code: 0, stdout: '' }
+  const [, action, path] = args
+  assert.equal(path, '/tmp/ig-work/instagram-api-posts/post.lock')
+  actions.push(action)
+  return { code: 0, stdout: action === 'claim' ? 'created' : '' }
+ }
+ await ig.login(input, ctx)
+ ctx.rows.set('post', { ...post })
+ const r = await ig.publish({ post_id: 'post' }, ctx)
+ assert.equal(r.post_id, '18001')
+ assert.deepEqual(actions, ['claim', 'release'])
+ assert.equal(ctx.files.has('instagram-api-posts/post.lock'), false)
 })
 
 test('account checks retain the stored immutable grant source',async()=>{

@@ -53,7 +53,7 @@ Instagram Login 与 Facebook Login 的令牌、权限名、API 主机不能混�
 
 在「网站和账号 → 添加账号 → Instagram → 官方 API」填写用户名、Instagram Login 用户 ID，并保存访问口令。已有密钥时口令留空；账号卡片可「检测授权」和「管理连接」，失效后在管理窗口更新口令。口令仅存本机密钥，不进入业务表或函数输入。
 
-项目文件优先用 Annulo 的 `ctx.fs.share`（能力版本 75）生成临时 HTTPS 地址。Instagram 确认发出后释放，未能发出的分享由 Annulo 兜底清理。没有公网分享通道时，可用已有的 HTTPS JPEG，或者为桌面账号配置 Creght 素材库和 CLI 上传。单图须为 JPEG。
+项目文件优先用 Annulo 的 `ctx.fs.share`（能力版本 75 起）生成临时 HTTPS 地址。Instagram 确认发出后释放，未能发出的分享由 Annulo 兜底清理。较早的桌面版沿用本地发布锁和 Creght 素材库上传。单图须为 JPEG，也可以选用已有的 HTTPS JPEG 地址。
 
 **数据采集（2026-11-20 加）**：`social.collect` 对 API 账号不开浏览器，`local/_instagram_collect.ts` 读 `GET /<IG id>/media`（自带 `like_count`、`comments_count`，基础权限）、每条 `GET /<媒体 id>/insights?metric=views,likes,comments,saved,shares`（`instagram_business_manage_insights`，一次最多 50 条）、`GET /me?fields=followers_count`。insights 报权限错误时不算失败：只留点赞、评论，播放等不覆盖原来的数，结果带 `insights_missing: true` 和提示。帖子按媒体 id 对上；换成 API 以前浏览器方式采到的（post_id 是短码）按链接里的短码对上并改记媒体 id；都对不上按文案对。2026-11-20 用 @talizen_merry 实测：2 条 Reel 读到播放和分享，手动生成的口令有 insights 权限。
 

@@ -74,20 +74,24 @@ export async function publishApi(input: { post_id: string; check_only?: boolean;
     const result = await checkImage({ container_id: state.container_id }, ctx)
     return done(ctx, p, result, state, path.receipt)
   }
-  if (input.check_only) {
+  if (input.check_only || (!path.conditional && state && state.stage !== 'prepared')) {
     try { return await reconcile() } catch (e: any) { authorizationError(ctx, ch, e); ctx.db.update('social_posts', p.id, { status: 'failed', error: e.message, updated_at: now() }); throw e }
   }
   // 排期（scheduled）由 Annulo 到点调 social.publishScheduled 发：Instagram API 自己不支持定时，本机到点再提交
   if (!state || state.stage === 'prepared') {
-    if (!['approved', 'scheduled', 'failed', 'publishing'].includes(p.status)) throw new Error(L(ctx, '请先审核内容再发布。', 'Approve the content before publishing.'))
+    if (!['approved', 'scheduled', 'failed'].includes(p.status) && !(path.conditional && p.status === 'publishing')) throw new Error(L(ctx, '请先审核内容再发布。', 'Approve the content before publishing.'))
     const bad = apiProblems(p, ctx)
     if (bad.length) throw new Error(bad.join('; '))
   }
-  const claim = claimPublication(ctx, path.lock)
+  const claim = await claimPublication(ctx, path.lock, path.conditional)
+  let keepLegacyClaim = false
   try {
     // Another completed request may have written a receipt while this one waited.
     state = load(ctx, path.receipt, ch.id)
-    if (state && state.stage !== 'prepared') return await reconcile()
+    if (state && state.stage !== 'prepared') {
+      keepLegacyClaim = !path.conditional
+      return await reconcile()
+    }
     await checkApiLogin(ch, ctx)
     ctx.db.update('social_posts', p.id, { status: 'publishing', claimed_at: now(), error: null })
     const video = String(p.video ?? '').trim()
@@ -126,6 +130,7 @@ export async function publishApi(input: { post_id: string; check_only?: boolean;
     }
     claim.renew()
     state.stage = 'submitted'; state.submitted_at = now()
+    keepLegacyClaim = !path.conditional
     save(ctx, path.receipt, p, state)
     ctx.progress?.({ message: L(ctx, '正在提交 Instagram 发布并核对帖子链接…', 'Publishing to Instagram and checking the post link…') })
     return done(ctx, p, await publishImage({ container_id: state.container_id, confirm_publish: true }, ctx), state, path.receipt)
@@ -134,6 +139,6 @@ export async function publishApi(input: { post_id: string; check_only?: boolean;
     ctx.db.update('social_posts', p.id, { status: 'failed', error: String(e?.message || 'Instagram publishing failed'), updated_at: now() })
     throw e
   } finally {
-    claim.release()
+    if (!keepLegacyClaim) await claim.release()
   }
 }

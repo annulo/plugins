@@ -304,13 +304,13 @@ export async function publish(input: { post_id: string; check_only?: boolean }, 
     if (!r) throw new Error(L(ctx, '这条没有发出去，可以重新发布。', 'This post did not go out; you can publish it again.'))
     return r
   }
-  if (!['approved', 'scheduled', 'failed', 'publishing'].includes(p.status)) throw new Error(L(ctx, '先审核通过再发布', 'Approve the post before publishing'))
+  if (!['approved', 'scheduled', 'failed'].includes(p.status) && !(path.conditional && p.status === 'publishing')) throw new Error(L(ctx, '先审核通过再发布', 'Approve the post before publishing'))
   const items = postMedia(p)
   const tags: string[] = parse(p.tags, [])
   const bad = postProblems(ctx, p, ch)
   if (bad.length) throw new Error(bad.join('；'))
 
-  const claim = claimPublication(ctx, path.lock)
+  const claim = await claimPublication(ctx, path.lock, path.conditional)
   try {
     const token = await tokenOf(ctx, ch)
     await verify(ctx, account, token)
@@ -373,7 +373,7 @@ export async function publish(input: { post_id: string; check_only?: boolean }, 
     ctx.db.update('social_posts', p.id, { status: 'failed', error: String(e?.message || 'Threads publishing failed'), updated_at: now() })
     throw e
   } finally {
-    claim.release()
+    await claim.release().catch(() => {})
   }
 }
 

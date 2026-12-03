@@ -71,7 +71,7 @@ function authError(ctx: any, ch: any, e: any) {
 export async function publishManaged(input: { post_id: string; check_only?: boolean; prepare_only?: boolean }, ctx: any, ch: any) {
   const p = ctx.db.get('social_posts', input.post_id)
   if (p.status === 'published' && p.post_id && p.post_url && !input.check_only) return { id: p.id, post_id: p.post_id, post_url: p.post_url, already_published: true }
-  const path = publicationPaths(ctx, 'instagram-api-posts', p.id)
+  const path = publicationPaths(ctx, 'instagram-api-posts', p.id, 67)
   if (input.check_only) {
     const state = load(ctx, path.receipt, ch)
     if (!state) throw new Error(L(ctx, '这条还没有发布记录', 'There is no publishing record for this post yet'))
@@ -79,8 +79,8 @@ export async function publishManaged(input: { post_id: string; check_only?: bool
     const r = await call(ctx, ch, state, 'operation.get')
     return done(ctx, p, state, path.receipt, r)
   }
-  if (!['approved', 'scheduled', 'failed', 'publishing'].includes(p.status)) throw new Error(L(ctx, '请先审核内容再发布。', 'Approve the content before publishing.'))
-  const claim = claimPublication(ctx, path.lock)
+  if (!['approved', 'scheduled', 'failed'].includes(p.status) && !(path.conditional && p.status === 'publishing')) throw new Error(L(ctx, '请先审核内容再发布。', 'Approve the content before publishing.'))
+  const claim = await claimPublication(ctx, path.lock, path.conditional)
   try {
     ctx.db.update('social_posts', p.id, { status: 'publishing', claimed_at: now(), error: null })
     const video = String(p.video ?? '').trim()
@@ -139,6 +139,6 @@ export async function publishManaged(input: { post_id: string; check_only?: bool
     ctx.db.update('social_posts', p.id, { status: 'failed', error: String(e?.message || 'Instagram publishing failed'), updated_at: now() })
     throw e
   } finally {
-    claim.release()
+    await claim.release().catch(() => {})
   }
 }

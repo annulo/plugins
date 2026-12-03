@@ -4,14 +4,15 @@ import { shareMedia, storedMedia, type RememberShare } from './_publication_medi
 
 export const localImage = (s: string) => /^(?:\/_annulo\/uploaded\/|\/_shuttle\/uploaded\/|local:|folder:|work:)/.test(s)
 
-async function localUpload(ctx: any, target: string, input: string, host: string) {
+export async function localTool(ctx: any, action: 'claim' | 'release' | 'upload', target: string, input?: string, host?: string) {
+  if (!ctx.exec) throw new Error(L(ctx, '本机图片和发布记录需要支持命令行工具的 Annulo。', 'Local images and publication receipts require Annulo command-line support.'))
   let unix = false
   try { unix = (await ctx.exec('sh', ['-c', 'command -v mkdir >/dev/null'])).code === 0 } catch {}
   const script = 'plugins/social/scripts/instagram-local'
-  const r = await ctx.exec(unix ? 'sh' : 'powershell.exe', unix ? [script + '.sh', 'upload', target] : ['-NoProfile', '-NonInteractive', '-File', script + '.ps1', 'upload', target], {
-    input, env: { CREGHT_API_HOST: host }, timeout: 150_000,
+  const r = await ctx.exec(unix ? 'sh' : 'powershell.exe', unix ? [script + '.sh', action, target] : ['-NoProfile', '-NonInteractive', '-File', script + '.ps1', action, target], {
+    ...(input ? { input } : {}), ...(host ? { env: { CREGHT_API_HOST: host } } : {}), timeout: action === 'upload' ? 150_000 : 10_000,
   })
-  if (r.code !== 0 || r.truncated) throw new Error(L(ctx, '本机图片上传失败，请检查 Creght CLI 登录及文件权限后重试。', 'Local upload failed; check Creght CLI login and file permissions.'))
+  if (r.code !== 0 || r.truncated) throw new Error(L(ctx, '本机图片上传或发布记录操作失败，请检查 Creght CLI 登录及文件权限后重试。', 'Local upload or receipt operation failed; check Creght CLI login and file permissions.'))
   return String(r.stdout || '').trim()
 }
 
@@ -55,7 +56,7 @@ export async function publicImage(ctx: any, ch: any, source: string, opts: { hos
   try { host = JSON.parse((opts.host ?? ch.instagram_media_host) || '') } catch {}
   if (!host || !/^https:\/\/(creght\.cn|creght\.com|talizen\.com)$/.test(host.api_host) || !/^[a-z0-9]+$/.test(host.project_id) || !/^[a-z0-9]+$/.test(host.site_id)) throw new Error(L(ctx, '到账号的「管理连接」选择图片素材库，或使用公开的 HTTPS JPEG 图片。', 'Choose image hosting in Manage connection, or use a public HTTPS JPEG image.'))
   let result: any
-  try { result = JSON.parse(await localUpload(ctx, `${host.project_id}/${host.site_id}`, base64(bytes), host.api_host)) }
+  try { result = JSON.parse(await localTool(ctx, 'upload', `${host.project_id}/${host.site_id}`, base64(bytes), host.api_host)) }
   catch { throw new Error(L(ctx, '图片上传失败，请检查所选素材库和 Creght CLI 登录。', 'Image upload failed; check the selected image host and Creght CLI login.')) }
   return imageInput(ctx, result?.file_url, 'uploaded image').image_url
 }

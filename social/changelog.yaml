@@ -3,8 +3,8 @@
 # Upgrade notes, newest first: each entry has a version plus one note per language.
 
 - version: 0.16.2
-  zh: "云端可通过官方 API 发布 Threads 和 Instagram 的图片、视频，媒体临时链接会自动回收。"
-  en: "Publish Threads and Instagram photos and videos from cloud projects, with automatic cleanup of temporary media links."
+  zh: "云端支持通过官方 API 发布 Threads 和 Instagram 图片、视频，兼容现有桌面版。"
+  en: "Publish Threads and Instagram photos and videos from cloud projects with the official APIs. Existing desktop versions remain supported."
 
 - version: 0.16.1
   zh: "在团队服务器、云端项目上，走浏览器的账号到点时电脑没连着就等电脑上线再发，不再记成发布失败（要新版 Annulo）。"

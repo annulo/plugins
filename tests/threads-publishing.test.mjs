@@ -115,6 +115,61 @@ test('image post: local image uploaded to the chosen host, IMAGE container', asy
   assert.equal(create.body.get('image_url'), 'https://fsu.creght.com/site/1/img.jpg')
 })
 
+for (const api of [67, 75]) {
+  test(`API ${api}: Threads publishes a local image with the matching media and lock path`, async () => {
+    const source = '/_annulo/uploaded/0123456789abcdef0123456789abcdef.jpg'
+    const ctx = context({ images: JSON.stringify([source]) })
+    ctx.workspace.annulo_api = api
+    const actions = []
+    const write = ctx.fs.write
+    ctx.fs.write = (path, text, opts) => {
+      if (path.endsWith('.lock')) {
+        assert.equal(api, 75)
+        if (opts.create) actions.push('conditional create')
+      }
+      return write(path, text, opts)
+    }
+    const exec = ctx.exec
+    if (api === 67) {
+      ctx.exec = async (cmd, args, opts) => {
+        const [, action, target] = args
+        if (!['claim', 'release', 'upload'].includes(action)) return exec(cmd, args, opts)
+        actions.push(action)
+        if (action === 'upload') return exec(cmd, args, opts)
+        assert.equal(target, '/tmp/th-work/threads-api-posts/post1.lock')
+        if (action === 'claim') {
+          assert.equal(ctx.locks.has(target), false)
+          ctx.locks.add(target)
+          return { code: 0, stdout: 'created' }
+        }
+        assert.equal(ctx.locks.delete(target), true)
+        return { code: 0, stdout: '' }
+      }
+    } else {
+      ctx.fs.kind = 's3'
+      ctx.fs.root = 's3://fixture/project'
+      const stat = ctx.fs.stat
+      ctx.fs.stat = path => path === source ? { size: jpeg.length } : stat(path)
+      ctx.fs.share = async path => {
+        assert.equal(path, source)
+        actions.push('share')
+        return { id: 'photo-share', url: 'https://cdn.example.org/shared.jpg' }
+      }
+      ctx.fs.unshare = id => {
+        assert.equal(id, 'photo-share')
+        actions.push('unshare')
+      }
+      delete ctx.exec
+    }
+    const calls = graph()
+    await th.publish({ post_id: 'post1' }, ctx)
+    const create = calls.find(c => c.path === `/${uid}/threads` && c.method === 'POST')
+    assert.equal(create.body.get('image_url'), api === 67 ? 'https://fsu.creght.com/site/1/img.jpg' : 'https://cdn.example.org/shared.jpg')
+    assert.deepEqual(actions, api === 67 ? ['claim', 'upload', 'release'] : ['conditional create', 'share', 'unshare'])
+    assert.equal(ctx.locks.size, 0)
+  })
+}
+
 test('video post: local file uploaded to the asset library with ctx.file, VIDEO container polled until FINISHED', async () => {
   const ctx = context({ video: 'local:0123456789abcdef0123456789abcdef.mp4', images: JSON.stringify(['https://cdn.example.org/a.jpg']) })
   const mcp = []
