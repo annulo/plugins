@@ -1,6 +1,6 @@
 # Threads 渠道：设计决策
 
-代码在 `local/threads.ts`、`local/_threads_api.ts`、`local/_threads_spec.ts`、`schedules/threads.collect.json`，测试 `tests/threads-publishing.test.mjs`。2026-11-20 起做，接口按当天的官方文档（developers.facebook.com/docs/threads）核对。改之前先看这里。
+代码在 `local/threads.ts`、`local/_threads_api.ts`、`local/_threads_spec.ts`，测试 `tests/threads-publishing.test.mjs`。2026-11-20 起做，接口按当天的官方文档（developers.facebook.com/docs/threads）核对。改之前先看这里。
 
 ## 只走官方 API，不做浏览器
 

@@ -1,7 +1,7 @@
 # 社媒插件（social）
 
 管 X、LinkedIn、Facebook、Instagram、Threads、YouTube、小红书、抖音、B 站、知乎的账号和帖子：默认用本机浏览器登录（`ctx.browser`，登录态只在这台电脑上），Facebook 公共主页和 Instagram 专业账号也可选官方 API 通道，Threads 只走官方 API，
-把内容改写成各平台的帖子，审核后发布或排期，定时采集互动数据和粉丝数，平台改版导致发布、采集失败时交给助手修。
+把内容改写成各平台的帖子，审核后发布或排期，手动采集互动数据和粉丝数，平台改版导致发布、采集失败时交给助手修。
 
 插件只管社媒这一段；**内容从哪来、页面怎么排是模板的事**。这份说明写给助手：项目要用社媒时照这里接。
 
@@ -117,8 +117,8 @@ API 发布会回写媒体 ID 和永久链接；超时后使用 `social/social.pu
 ## 定时任务
 
 排期发布一个：`publish.json` 用 Annulo 的 `due`（按 `social_posts.scheduled_at` 到点，对每条 `status = scheduled` 的帖子调一次 `social.publishScheduled`），不轮询。
-每个平台一个 `<平台>.collect`（每天采集一次，顺带更新登录状态 `login_status`）。没有这个平台的账号时什么都不做。
-采集是登录用户的账号去看平台页面，太规律会被平台当成脚本（小红书发过「疑似使用三方工具」的警告）：默认每天一次 `"at": "14:00", "jitter": "3h"`：每天 11–17 点之间随机一个时间（`jitter` 是 Annulo 能力版本 55 起认的，老版本准点 14:00）。不用 `every: "1d"`：它从第一次跑的时刻往后推，会漂到半夜；定时的只读最近 `pages` 页（默认 1 页，`params` 声明了，Annulo 能力版本 56 起用户能在 设置 → 定时任务 里改），页面上手动点的「立即采集」不传 `pages`、读全（`_snapshot.ts` 的 `collectPages`）。频率和页数都不要再调大。
+
+互动数据和粉丝数按需手动采集。接入新平台时也不要创建定时采集任务。
 账号的合计不能只加这次读到的：按表里所有已发布的帖子算（`channelTotals` 增量维护，或者像小红书、知乎那样每次从表里加总）。
 
 ## 平台改版了
@@ -153,7 +153,7 @@ Threads 发布与采集只走官方 API（`graph.threads.com`）；设计和做�
 高级入口仍可粘贴用户自己 Meta 应用生成的口令（TH 开头），页面写进本机密钥 `THREADS_USER_TOKEN_<Threads 用户 id>`，不进表、不进函数参数：
 页面先写临时密钥 `THREADS_USER_TOKEN_PENDING`，`social/threads.identifyToken({ secret })` 问出 `{ account_id, username }`，页面再写正式密钥，调 `social.login({ type: 'threads', mode: 'api', account_id, username, media_host? })`（`media_host` 同 Instagram，本机 JPEG 传到哪个 Creght 素材库）。`social/threads.checkLogin` 检测口令。
 
-发布走 `social.publish`，排期也能用（到点调 API 发）；纯文字、文字 + 链接、单张图片、视频，以及最多 20 个图片 / 视频的混排轮播。本机视频用 `ctx.file` 经 creght MCP（`asset_pre_upload` → PUT → `asset_upload_ack`）传到账号的 `threads_media_host` 素材库再交给 Threads，视频处理最多等 5 分钟，没好就报错，下次接着用同一个容器。回执在工作目录 `threads-api-posts/<post_id>.json` 和 `social_posts.threads_api_state`；同一个容器只能发一次，所以发布结果丢了可以放心重试：容器已 PUBLISHED 按正文、类型和提交时间找回唯一的那一条（找不到或不止一条不猜，让人去主页看），IN_PROGRESS 只等结果不重发，还是 FINISHED 用同一个容器再发。`check_only: true` 只核对。采集（`schedules/threads.collect.json`，每天一次）读最近的帖子、每条的 insights 和粉丝数，要口令带 `threads_manage_insights`：回复记成 `comments`，转发 + 引用 + 分享记成 `shares`，没有收藏。轮播用 `media: [{ kind: "image" | "video", url }]` 保留顺序，子容器就绪后只发布父容器；中断后复用回执。删帖、手填口令自动续期还没接。
+发布走 `social.publish`，排期也能用（到点调 API 发）；纯文字、文字 + 链接、单张图片、视频，以及最多 20 个图片 / 视频的混排轮播。本机视频用 `ctx.file` 经 creght MCP（`asset_pre_upload` → PUT → `asset_upload_ack`）传到账号的 `threads_media_host` 素材库再交给 Threads，视频处理最多等 5 分钟，没好就报错，下次接着用同一个容器。回执在工作目录 `threads-api-posts/<post_id>.json` 和 `social_posts.threads_api_state`；同一个容器只能发一次，所以发布结果丢了可以放心重试：容器已 PUBLISHED 按正文、类型和提交时间找回唯一的那一条（找不到或不止一条不猜，让人去主页看），IN_PROGRESS 只等结果不重发，还是 FINISHED 用同一个容器再发。`check_only: true` 只核对。手动采集读最近的帖子、每条的 insights 和粉丝数，要口令带 `threads_manage_insights`：回复记成 `comments`，转发 + 引用 + 分享记成 `shares`，没有收藏。轮播用 `media: [{ kind: "image" | "video", url }]` 保留顺序，子容器就绪后只发布父容器；中断后复用回执。删帖、手填口令自动续期还没接。
 
 ### Instagram 官方授权内测（API 66）
 

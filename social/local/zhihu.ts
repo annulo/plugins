@@ -795,7 +795,7 @@ export async function collect(input: { channel_id?: string; pages?: number }, ct
     }
     const patch: any = { ...channelFields(u, ctx), collected_at: t }
     ctx.db.update('social_accounts', ch.id, patch)
-    // 账号当天的合计：一天一行，当天再采集就覆盖。定时的只读最近几页：按表里这个账号所有已发布的文章算（这次读到的是新数字，更早的是上次的）
+    // 账号当天的合计：一天一行，当天再采集就覆盖。可能只读到最近几页：按表里这个账号所有已发布的文章算（这次读到的是新数字，更早的是上次的）
     const all: any[] = ctx.db.query('social_posts', { where: { channel_id: ch.id, status: 'published' }, limit: 1000 }).list.filter((p: any) => p.post_id)
     const sum = (k: 'views' | 'likes' | 'comments' | 'collects' | 'shares') => all.reduce((s, p) => s + (Number(p[k]) || 0), 0)
     const daily = { channel_id: ch.id, date: day, followers: patch.followers ?? ch.followers ?? 0, posts: all.length, views: sum('views'), likes: sum('likes'), comments: sum('comments'), collects: sum('collects'), shares: sum('shares'), updated_at: t }

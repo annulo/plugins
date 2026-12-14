@@ -735,7 +735,7 @@ export async function remove(input: { post_id?: string; note_id?: string; channe
 /**
  * 采集：读笔记管理页的笔记列表（阅读、点赞、收藏、评论、分享）和首页的粉丝数，写回 social_posts 和 social_accounts。
  * 平台上直接发的笔记也收进来（source: platform）。
- * 定时任务只读前 pages 页（默认 1 页，最近的笔记）：每天一口气滚到底读完全部像脚本，小红书发过「疑似使用三方工具」的警告。
+ * 可用 pages 限制读取页数：每天一口气滚到底读完全部像脚本，小红书发过「疑似使用三方工具」的警告。
  * 页面上手动点的（不传 pages）读到底，最多 30 页。没读到的笔记数字停在上次的；账号的合计按表里所有已发布的笔记算。
  */
 

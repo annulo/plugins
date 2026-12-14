@@ -28,7 +28,7 @@ Everything a plugin brings is named after its id, so it never clashes with the p
 | `local/x.ts`, function `publish` | local function `social/x.publish` |
 | `tables/posts.json` | table `social_posts` |
 | `tasks/write-x.md` | task `social/write-x` |
-| `schedules/x.collect.json` | schedule `social/x.collect` |
+| `schedules/publish.json` | schedule `social/publish` |
 
 A plugin only imports its own files. Your customizations (for example a rewritten writing prompt) go in `user/plugins/<id>/`; upgrades never touch them.
 

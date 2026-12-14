@@ -419,7 +419,7 @@ function insightsError(ctx: any, e: any) {
 }
 
 /**
- * 采集一个账号（channel_id）或全部 Threads 账号：读最近的帖子（定时任务按 pages 读，默认 1 页 25 条；手动点读到 10 页），
+ * 采集一个账号（channel_id）或全部 Threads 账号：读最近的帖子（按 pages 读，每页 25 条；手动点读到 10 页），
  * 每条读一次 insights，写回 social_posts 的数字和 social_post_daily 当天那行；账号粉丝数和合计写进 social_accounts、social_daily。
  * 插件发的按 post_id 对上，没记下 id 的按正文对上；在 Threads 上直接发的记成 source=platform 的已发布帖子。转发别人的（REPOST_FACADE）跳过。
  */

@@ -80,7 +80,7 @@ export function profileFields(target: { browser_profile?: string; spare_profiles
 }
 
 /**
- * 采集读几页：定时任务传 input.pages（用户在 设置 → 定时任务 里能改，默认 1 页，只读最近的）；
+ * 采集读几页：传 input.pages 可以限制页数；
  * 没传是页面上手动点的采集，读到 full 页为止（补全：第一次接入、想刷新旧帖子）。
  * 每天定时把全部翻一遍像脚本，小红书因此警告过账号。
  */

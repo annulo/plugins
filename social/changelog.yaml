@@ -2,6 +2,10 @@
 # Annulo 的升级卡片按界面语言从这里取（没有这种语言用 en）；git tag 的说明只写英文，文件里没有这一版时才用它。
 # Upgrade notes, newest first: each entry has a version plus one note per language.
 
+- version: 0.17.0
+  zh: "已取消所有社媒平台的定时采集。仍可手动刷新数据，排期发布不受影响。"
+  en: "Scheduled collection has been removed for all social platforms. Manual refresh and scheduled publishing remain available."
+
 - version: 0.16.2
   zh: "云端支持通过官方 API 发布 Threads 和 Instagram 图片、视频，兼容现有桌面版。"
   en: "Publish Threads and Instagram photos and videos from cloud projects with the official APIs. Existing desktop versions remain supported."

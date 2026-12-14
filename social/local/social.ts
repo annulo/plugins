@@ -16,7 +16,7 @@ export const remote = ['collect', 'publish', 'edit', 'purge', 'remove', 'elsewhe
 //                                                 写由助手按各平台的任务（tasks/write-<平台>.md）做，存用各平台的 save（social/x.save、social/xhs.save……）
 //   social.check / publish / remove({ post_id })
 //   social.login({ type, channel_id? })          添加账号 / 重新登录
-//   social.collect({ channel_id } | { type })     采集一个账号，或者某个平台的全部账号（定时任务）
+//   social.collect({ channel_id } | { type })     采集一个账号，或者某个平台的全部账号
 //   social.publishScheduled({ post_id })         发一条到点的排期（定时任务 schedules/publish.json 按 scheduled_at 调）
 //   social.health()                              各账号最近一次发布 / 删除 / 采集成没成（social_health）
 //
@@ -28,7 +28,7 @@ export const remote = ['collect', 'publish', 'edit', 'purge', 'remove', 'elsewhe
 // 表：social_accounts（账号）、social_posts（帖子，channel_id 是账号的 id，article_id 是出自哪篇内容）、social_daily、social_post_daily、social_health。
 //
 // 浏览器登录态只在登录用的那个浏览器 profile 里：登录时记下 profile 的 id（social_accounts.browser_profile_id，ctx.browser.profile），
-// 本机没有这个 profile、或者 id 对不上，就是在别的电脑（或者另起的一个 Annulo）上。这时定时的发布、采集跳过这个账号，
+// 本机没有这个 profile、或者 id 对不上，就是在别的电脑（或者另起的一个 Annulo）上。这时排期发布、批量采集跳过这个账号，
 // 手动点的报「到那台电脑上操作，或者在这台电脑登录」，都不碰 login_status，免得把那台电脑上好好的登录标成过期。
 // browser_machine（电脑 id，ctx.workspace.machine，能力版本 15）一起记着：旧版 Annulo 按它认；以前只记了它的账号，
 // 本机有这个 profile、记的又是这台电脑（id 或电脑名一样），就改记成 profile。老账号什么都没记过：在哪台跑成功了就记成哪台。
@@ -297,7 +297,7 @@ export function purge(input: { post_id: string }, ctx: any) {
   return { deleted: p.id, days }
 }
 
-/** 采集一个账号（channel_id），或者某个平台的全部账号（type，定时任务用）。一个账号出错不影响别的 */
+/** 采集一个账号（channel_id），或者某个平台的全部账号（type）。一个账号出错不影响别的 */
 export async function collect(input: { channel_id?: string; type?: string; pages?: number; _show_browser?: boolean }, ctx: any) {
   ctx = showBrowserIf(ctx, input)
   if (input?.channel_id) {
@@ -323,7 +323,7 @@ export async function collect(input: { channel_id?: string; type?: string; pages
   return errors.length ? { channels: out, errors } : { channels: out }
 }
 
-// pages：定时任务读几页（schedules/<平台>.collect.json 的 params，用户能改）；页面上手动点的不传，各平台读全（见 _snapshot.ts 的 collectPages）
+// pages：可选的采集页数；页面上手动点的不传，各平台读全（见 _snapshot.ts 的 collectPages）
 async function collectOne(ctx: any, channelId: string, pages?: number) {
   const m = platformOf(ctx, channelId)
   const ch = ctx.db.get('social_accounts', channelId)
