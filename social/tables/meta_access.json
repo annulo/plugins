@@ -1,0 +1,15 @@
+{
+  "name": "Meta 应用访问限制",
+  "desc": "项目内 Meta 通道暂停记录。只存来源和错误编号，不存响应正文或凭据。",
+  "json_schema": {
+    "type": "object",
+    "properties": {
+      "platform": { "type": "string" },
+      "reason": { "type": "string" },
+      "paused": { "type": "boolean" },
+      "created_at": { "type": "string" },
+      "resolved_at": { "type": "string" }
+    },
+    "required": ["platform", "reason", "paused", "created_at"]
+  }
+}

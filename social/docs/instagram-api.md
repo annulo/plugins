@@ -12,7 +12,7 @@
 - 令牌设置页已列出 `merry.liao`，账号 ID `17841459118851869`。2026-11-02 已复核 `instagram_business_basic` 和 `instagram_business_content_publish` 均显示「准备测试」。
 - 点击「生成口令」后曾遇到重新登录和人机验证；账号所有者已自行完成并反馈生成令牌。生成器默认请求资料、发布、评论、私信及成效分析权限；本轮未读取最终授权范围，不将生成器请求列表当作已授予权限。
 - 2026-11-02 已确认密钥 `INSTAGRAM_USER_TOKEN_17841459118851869` 在 Annulo 中已设置；通过真实 `/me?fields=user_id,username` 请求核验账号 ID 和用户名均与目标一致。令牌值未输出或写入文档。已创建单图容器并确认 `FINISHED`；用户确认配图和正文后，调用一次 `media_publish` 成功，再读取返回媒体的 `id,permalink` 完成发布核验。
-- 社媒插件 `local/instagram.ts` 已按账号 `auth_mode` 分流，保留浏览器账号，API 账号走官方单图发布。
+- 社媒插件 `local/instagram.ts` 从 0.18.0 起仅通过 API 发布和采集。旧网页账号需重新授权，原记录保留。
 - 新增独立的 `local/instagram_test.ts` 测试入口和 `_instagram_api.ts` 请求模块：核验账号、创建单图容器、发布一次、只读核对结果。已将两个新函数文件应用到本机「Creght 产品运营」项目（`local-d1148ac0849e`，Annulo 能力版本 64），并实际完成账号核验、容器准备和单图发布验证；未发插件版本。离线自动化结果见下文。
 
 ### 2026-11-02 授权排查
@@ -127,7 +127,7 @@ npx --yes --package=esbuild -c 'node --test tests/instagram-api.test.mjs tests/i
 
 ## 后续接入 Annulo 的边界
 
-账号连接、单图发布及恢复逻辑已加入 `social/local/instagram.ts` 及对应 API 模块，按账号区分 API 与浏览器通道；内容中心的公开发布验收已完成。后续可按需要接入采集、多图/视频和自动排期。
+账号连接、单图发布及恢复逻辑已加入 `social/local/instagram.ts` 及对应 API 模块，仅支持官方 API 通道；内容中心的公开发布验收已完成。后续可按需要接入采集、多图/视频和自动排期。
 
 如需要新的 OAuth provider、回调或令牌刷新原语，遵守 `shuttle/AGENTS.md`，先把具体缺口与方案交给 zhangliang 确认。不得把正式应用的 App Secret 放入桌面安装包，也不修改已在使用的 Facebook 登录配置来试验 Instagram。
 

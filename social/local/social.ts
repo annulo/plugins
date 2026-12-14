@@ -1,3 +1,4 @@
+import { isMeta, resume } from './_meta_access'
 import { L } from './_i18n'
 import { PLATFORMS } from './_platforms'
 import { fileRefProblems, isAssetUrl } from './_source'
@@ -64,7 +65,7 @@ function machineFields(ctx: any, ch: any) {
 
 /** 账号的登录态在别的电脑上：返回那台电脑的名字；在这里、没记过返回 '' */
 function elsewhere(ctx: any, ch: any): string {
-  if (ch?.auth_mode === 'api') return ''
+  if (ch?.auth_mode === 'api' || isMeta(ch?.type)) return ''
   const m = here(ctx)
   const p = localProfile(ctx, ch)
   const other = () => String(ch.browser_machine_name || L(ctx, '另一台电脑', 'another computer'))
@@ -107,6 +108,7 @@ export function elsewhereAll(_input: {}, ctx: any) {
 export async function openProfile(input: { channel_id: string }, ctx: any) {
   platformOf(ctx, input?.channel_id)
   const ch = ctx.db.get('social_accounts', input.channel_id)
+  if (isMeta(ch.type) && ch.auth_mode !== 'api') throw new Error(L(ctx, '请先通过官方 API 重新连接账号。', 'Reconnect through the official API first.'))
   onThisMachine(ctx, ch)
   if (!ch.browser_profile && ch.auth_mode !== 'api') throw new Error(L(ctx, '这个账号还没有本机登录记录，请先重新登录', 'This account has no local browser profile. Please log in again first.'))
   const handle = encodeURIComponent(String(ch.handle ?? '').replace(/^@/, ''))
@@ -196,6 +198,11 @@ export function createDraftBatch(input: { drafts: DirectDraft[] }, ctx: any) {
   return { created }
 }
 
+// 仅在管理员已核实应用恢复且检查过排期后手动调用。不会打开关闭的定时任务。
+export function resumeMeta(input: { confirmed: boolean }, ctx: any) {
+  return resume(ctx, input?.confirmed)
+}
+
 export function check(input: { post_id: string }, ctx: any) {
   return platformOfPost(ctx, input?.post_id).check(input, ctx)
 }
@@ -239,7 +246,7 @@ export function edit(input: { post_id: string; body: string; tags?: string[] }, 
  * 发一条到点的排期（定时任务 schedules/publish.json 调用：Annulo 按 social_posts.scheduled_at 到点逐条调它）。
  * 已经不是排期状态（发了、取消了）的跳过；登录态在别的电脑上的账号由那台电脑发；
  * 帖子里存的是什么就发什么（排期时已经过了规格检查），不再按文章重新生成。
- * 撞上平台的频率限制不算失败：往后推 15 分钟再排（改了时间，Annulo 到点会再调）。
+ * 仅非 Meta 平台沿用旧规则。撞上平台的频率限制不算失败：往后推 15 分钟再排（改了时间，Annulo 到点会再调）。
  */
 export async function publishScheduled(input: { post_id: string }, ctx: any) {
   const p = ctx.db.get('social_posts', input?.post_id)
@@ -249,7 +256,7 @@ export async function publishScheduled(input: { post_id: string }, ctx: any) {
   if (other) return { skipped: L(ctx, `在「${other}」上登录的，由那台电脑发`, `Logged in on "${other}"; that computer publishes it`) }
   // 团队服务器、云端项目上：走浏览器的账号要一台连着的电脑，现在没有就等它上线再发（Annulo 标「等电脑上线」，不算失败）；
   // 走官方 API 的照常在服务器上发。老版本 Annulo 没有 ctx.computer，照旧
-  if (ch && ch.auth_mode !== 'api' && ctx.computer && !ctx.computer.online)
+  if (ch && !isMeta(ch.type) && ch.auth_mode !== 'api' && ctx.computer && !ctx.computer.online)
     throw ctx.computer.wait(L(ctx, `「${ch.name}」要用电脑上的浏览器发，现在没有连着的电脑：电脑上的 Annulo 连上后会自动发`, `"${ch.name}" posts through a browser on a computer and none is connected: it goes out once Annulo on a computer connects`))
   // 要发的文件是内容文件夹里的（引用，不是复制的一份）：到点先看还在不在、排期以后改过没有。改过了不自己发：记成失败写明原因，
   // 用户在页面上看过、点「重发」就发现在的版本（重发走 publish，不再查）
@@ -267,7 +274,8 @@ export async function publishScheduled(input: { post_id: string }, ctx: any) {
     const r: any = await publish({ post_id: p.id }, ctx)
     return { published: r?.post_id }
   } catch (e: any) {
-    if (/至少隔|上限|at least|limit/.test(e.message)) {
+    // Meta 提交结果不明时只能核对，不根据报错文案自动重发。
+    if (!isMeta(ch?.type) && /至少隔|上限|at least|limit/.test(e.message)) {
       ctx.db.update('social_posts', p.id, { status: 'scheduled', scheduled_at: new Date(Date.now() + 15 * 60_000).toISOString(), error: e.message })
       return { waiting: e.message }
     }
@@ -316,6 +324,7 @@ export async function collect(input: { channel_id?: string; type?: string; pages
     try {
       out.push(...((await collectOne(ctx, ch.id, input.pages))?.channels ?? []))
     } catch (e: any) {
+      if (e?.metaPaused) throw e
       errors.push(`${ch.name}: ${e?.message ?? e}`)
     }
   }

@@ -74,7 +74,7 @@
       },
       "auth_mode": {
         "type": "string",
-        "description": "连接方式：browser / api；未填写时按 browser 处理。Facebook 公共主页和 Instagram 专业账号可选 API。"
+        "description": "连接方式为 browser 或 api。Facebook、Instagram、Threads 必须为 api，旧网页账号需重新授权。"
       },
       "api_credential": {
         "type": "string",

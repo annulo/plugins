@@ -1,3 +1,4 @@
+import { checkMetaError, checkPause } from './_meta_access'
 import { L } from './_i18n'
 
 // Instagram Login user tokens only. Facebook/Page tokens use a different host
@@ -34,6 +35,7 @@ export function tokenFor(ctx: any, accountId: string): string {
 }
 
 export async function request(ctx: any, path: string, token: string, params: Record<string, string> = {}, method = 'GET'): Promise<any> {
+  if (method !== 'GET') checkPause(ctx)
   const encoded = Object.entries(params).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
   let response: Response
   try {
@@ -54,6 +56,7 @@ export async function request(ctx: any, path: string, token: string, params: Rec
   if (!response.ok || body.error) {
     const code = Number.isSafeInteger(body.error?.code) ? body.error.code : 0
     const subcode = Number.isSafeInteger(body.error?.error_subcode) ? body.error.error_subcode : 0
+    checkMetaError(ctx, 'instagram', body.error?.message, code, subcode)
     const hint = code === 190 || response.status === 401
       ? L(ctx, 'Instagram 授权失效，请重新生成令牌。', 'Instagram authorization expired; generate a new token.')
       : [10, 200].includes(code)

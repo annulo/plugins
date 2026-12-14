@@ -2,6 +2,10 @@
 # Annulo 的升级卡片按界面语言从这里取（没有这种语言用 en）；git tag 的说明只写英文，文件里没有这一版时才用它。
 # Upgrade notes, newest first: each entry has a version plus one note per language.
 
+- version: 0.18.0
+  zh: "Facebook 和 Instagram 改为仅支持官方 API，旧网页账号需重新授权。检测到应用停用时，项目会暂停三个 Meta 平台。"
+  en: "Facebook and Instagram now require official API connections. Reconnect legacy browser accounts. App deactivation pauses all three Meta platforms in the project."
+
 - version: 0.17.0
   zh: "已取消所有社媒平台的定时采集。仍可手动刷新数据，排期发布不受影响。"
   en: "Scheduled collection has been removed for all social platforms. Manual refresh and scheduled publishing remain available."

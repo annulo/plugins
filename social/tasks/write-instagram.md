@@ -41,7 +41,7 @@ annulo run social/social.context --input '{"article_id":"<source.id>","channel_i
 - 正文加话题不超过 2200 个字符；只有前 125 个字符左右直接显示，后面要点「更多」才看得到，重点放在开头；
 - Instagram 的文案里链接点不了：不要把文章链接写进正文，`social/instagram.save` 也不会自动接链接；想引导去看全文，可以写一句「链接在主页简介里」这类话（可选）；
 - `tags`：话题数组（不带 #），最多 30 个，建议 5~15 个，发布时自动接在正文最后；
-- `cover_text`：封面图上的大字，不超过 20 个字。Instagram 必须配图，文章里没有图时发布前用它生成文字封面；文章有图时也写上，备用；
+- 图文帖选一张 JPEG。没有合适图片时保留待审稿并提醒用户补图。
 - `title`：给运营看的标题，不发出去，不超过 30 个字，概括这条帖子说什么。
 
 ## 4. 存
@@ -50,7 +50,7 @@ annulo run social/social.context --input '{"article_id":"<source.id>","channel_i
 
 ```bash
 cat > /tmp/ig.json <<'JSON'
-{ "article_id": "<source.id>", "article_title": "<内容的 title>", "url": "<内容的 url>", "images": ["<内容的 images>"], "channel_id": "<账号 id>", "title": "…", "body": "…", "tags": ["…"], "cover_text": "…" }
+{ "article_id": "<source.id>", "article_title": "<内容的 title>", "url": "<内容的 url>", "images": ["<内容的 images>"], "channel_id": "<账号 id>", "title": "…", "body": "…", "tags": ["…"] }
 JSON
 annulo run social/instagram.save --input @/tmp/ig.json
 ```
@@ -59,5 +59,5 @@ annulo run social/instagram.save --input @/tmp/ig.json
 
 要指定这条配哪几张图（用户说「图都配上」「换成这几张」，或者改写时要换图）：再传 `post_images`，从 `images` 里挑、按顺序，新帖和改写都按它存；不传时新帖按平台默认从 `images` 里取，改写保留原来的图。不要用 `records.patch` 直接改表里的图。
 
-返回的 `problems` 不是空的（超字数、没图又没写 cover_text 这类），按它改了，带上返回的 `post_id` 再存一次。
+返回的 `problems` 不是空的（例如超字数或缺少图片），按它改了，带上返回的 `post_id` 再存一次。
 存完回复用户：每个账号写了什么，请到后台审核这些待审的帖子。

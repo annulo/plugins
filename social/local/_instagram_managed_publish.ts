@@ -1,3 +1,4 @@
+import { managedRequest } from './_meta_access'
 // Instagram 托管连接（统一登录，凭据在 creght）的发布：经 ctx.connections.request 调契约 v2 的操作，
 // 插件拿不到口令。服务端按 operation_id 记账、幂等：同一个 operation_id 再调 media.publish 不会重发，
 // 只会把上次的结果找回来（找不到就还是 unknown）。所以本机回执里最要紧的是 operation_id。
@@ -45,7 +46,7 @@ async function call(ctx: any, ch: any, state: State | null, operation: string, i
   if (!ctx.connections?.request) throw new Error(L(ctx, '当前运行环境无法使用 Instagram 托管授权连接。请在项目的「连接」中确认授权后重试。', 'Instagram managed connections are unavailable here. Check the authorization in the project’s Connections settings and try again.'))
   // 未决的发布只按原来的连接查：重新授权出来的新连接不接管旧的 operation
   const connection_id = state?.connection_id || ch.instagram_connection_id
-  return ctx.connections.request('instagram', { connection_id, asset_id: ch.instagram_user_id, operation, operation_id: state?.operation_id || `read_${Date.now()}`, input })
+  return managedRequest(ctx, { connection_id, asset_id: ch.instagram_user_id, operation, operation_id: state?.operation_id || `read_${Date.now()}`, input })
 }
 
 function done(ctx: any, p: any, state: State, path: string, r: any) {
@@ -99,7 +100,7 @@ export async function publishManaged(input: { post_id: string; check_only?: bool
     // 准备过、还没提交：内容没变、容器没过期就接着用
     if (state && (state.source !== source || state.caption !== caption || state.connection_id !== ch.instagram_connection_id)) state = null
     if (state?.container_id) {
-      const st = await call(ctx, ch, state, 'media.status', { container_id: state.container_id }).catch(() => null)
+      const st = await call(ctx, ch, state, 'media.status', { container_id: state.container_id })
       if (!st || ['ERROR', 'EXPIRED'].includes(st.status_code)) state = null
     } else state = null
     if (!state) {

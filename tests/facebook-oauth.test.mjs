@@ -104,40 +104,17 @@ test('Page token derivation is bound to the saved OAuth account', async () => {
   assert.deepEqual(ctx.calls, ['bob'])
 })
 
-test('browser selection switches only selected Pages and retains OAuth metadata for a later switch', async () => {
-  const ctx = context([channel({ auth_mode: 'api', api_credential: 'oauth', oauth_account: 'alice' }), channel({ id: 'other', platform_uid: '200', page_id: '200', auth_mode: 'api', api_credential: 'oauth', oauth_account: 'bob' })])
-  const result = await fb.addChosen({ choose: { profile: 'facebook-1', uid: '999', pages: [page('100'), page('200')] }, page_ids: ['100'] }, ctx)
-  assert.deepEqual(result.ids, ['channel'])
-  assert.equal(ctx.table.get('channel').auth_mode, 'browser')
-  assert.equal(ctx.table.get('channel').oauth_account, 'alice')
-  assert.equal(ctx.table.get('other').auth_mode, 'api')
+test('rejects legacy browser connections without changing a Page or opening a browser', async () => {
+  const ctx = context([channel({ auth_mode: 'api', api_credential: 'oauth' })])
+  ctx.browser = { open: () => assert.fail('unexpected browser') }
+  await assert.rejects(fb.login({ channel_id: 'channel', mode: 'browser' }, ctx), /API/)
+  await assert.rejects(fb.addChosen({ choose: { profile: 'facebook-1' } }, ctx), /API/)
+  assert.throws(() => fb.setMode({ channel_id: 'channel', mode: 'browser' }, ctx), /API/)
+  assert.equal(ctx.table.get('channel').auth_mode, 'api')
 })
 
 test('Meta token errors are marked expired and do not expose a credential', async () => {
   const ctx = context()
   globalThis.fetch = async () => new Response(JSON.stringify({ error: { code: 190, message: 'Bad user-secret-bob' } }), { status: 400 })
   await assert.rejects(api.pageToken(ctx, channel({ api_credential: 'oauth', oauth_account: 'bob' })), (e) => e.expired === true && !e.message.includes('user-secret-bob'))
-})
-
-test('relogging a browser profile leaves other API Pages on their original connection', async () => {
-  const ctx = context([channel({ auth_mode: 'api', api_credential: 'oauth', oauth_account: 'alice', login_status: 'expired', last_checked_at: 'old' }), { id: 'profile', type: 'facebook', fb_kind: 'profile', platform_uid: '999', name: 'Profile', browser_profile: 'facebook-1' }])
-  let url = 'https://www.facebook.com/'
-  const b = {
-    goto: async (u) => { url = u }, url: () => url, listen: () => {}, responses: async () => [],
-    eval: async (script) => {
-      if (script.includes('document.cookie')) return script.includes('c_user') ? '999' : ''
-      if (script.includes('application/json')) return [JSON.stringify([{ __typename: 'Page', id: '100', name: 'Page 100', profile_picture: { uri: 'https://example.com/avatar.png' } }])]
-      if (script.includes('const u = new URL')) return { seg: 'me', name: 'Profile', avatar: '', title: 'Profile' }
-      return ''
-    },
-  }
-  ctx.browser = { open: async () => b }; ctx.sleep = async () => {}; ctx.progress = () => {}
-  await fb.login({ channel_id: 'profile', mode: 'browser' }, ctx)
-  assert.equal(ctx.table.get('channel').auth_mode, 'api')
-  assert.equal(ctx.table.get('channel').oauth_account, 'alice')
-  assert.equal(ctx.table.get('channel').login_status, 'expired')
-  assert.equal(ctx.table.get('channel').last_checked_at, 'old')
-  await fb.login({ channel_id: 'channel', mode: 'browser' }, ctx)
-  assert.equal(ctx.table.get('channel').auth_mode, 'browser')
-  assert.equal(ctx.table.get('channel').oauth_account, 'alice')
 })

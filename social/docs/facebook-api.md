@@ -1,6 +1,6 @@
 # Facebook 公共主页 API 通道测试
 
-这是社媒插件的独立测试路径，不改变现有浏览器登录、个人主页和浏览器发帖。账号表的 `auth_mode` 为 `api` 时，只有这个公共主页走 Graph API；旧账号未设置该字段时仍走浏览器。
+从 social 0.18.0 起，Facebook 只支持公共主页 Graph API。旧浏览器账号保留历史记录，需要重新授权。
 
 **当前验收状态（2026-10-10）**：Creght AI 的 OAuth 互动采集已恢复。在 Meta 公共主页用例和现有 Business Login 配置中加入 `pages_read_user_content`，重新授权后，该权限为 `granted`；同一 Page token 已能读取原先报错的 `likes`、`comments` 字段。下文早期权限报错是补授权之前的记录。当前验证仅覆盖应用角色账号，未完成对外 Advanced Access 审核。
 
@@ -18,18 +18,10 @@
    ```
 
    第一步只向 Meta 读取主页 ID 和名称，验证 token 属于填写的主页；不会发布内容。账号表只保存 Page ID、名称、`auth_mode: api` 和凭据来源，不保存 token。
-4. 发帖沿用已有的审核和发布按钮：帖子状态到 `approved` 或 `scheduled` 后调用 `social/social.publish`。API 通道支持文字、单图和多图帖子（最多 10 张）；视频仍用浏览器方式。发布前请在页面确认正文、配图顺序和选中的公共主页。
+4. 发帖沿用已有的审核和发布按钮：帖子状态到 `approved` 或 `scheduled` 后调用 `social/social.publish`。API 通道支持文字、单图和多图帖子（最多 10 张），暂不支持视频。发布前请在页面确认正文、配图顺序和选中的公共主页。
 5. 采集调用 `social/social.collect`（自检 `social/social.probe` 已在 2026-10 去掉，下面的历史记录里还会提到）。账号连接失效时，替换本机密钥里的 Page token，再运行 `social/facebook.checkLogin` 验证。
 
 2026-10-09 用 Creght AI（Page ID `1274376505755273`）实测：`connectPageToken`、`checkLogin` 和 `social/social.probe` 均通过，已能读取主页帖子正文。文字发布与失败重试经模拟 Graph API 测试通过，重试找到已发帖子时不会再次调用发布接口。当前 token 的 `pages_read_engagement` 已是 `granted`，但 Meta 对帖子 `likes` 字段仍返回错误 10；`comments` 字段提示还需 `pages_read_user_content`。因此 API 通道的互动数据采集仍需解决 Meta 权限问题；插件在采集失败时不会把未知点赞、评论写成 0。自检和发布重试只读帖子基本字段，不依赖互动字段。此次插件测试没有发布新帖子。
-
-同一个公共主页原先有浏览器登录记录时，可随时切回原方式：
-
-```sh
-annulo run social/facebook.setMode --input '{"channel_id":"<账号 id>","mode":"browser"}'
-```
-
-这只切换该主页的发布通道，不影响其他社媒账号。没有浏览器登录记录的主页需要先按原方式登录，才能切回。
 
 测试 token 可能失效；这是验证插件 Graph API 路径的临时凭据。已有测试账号可以按下面的流程改用 OAuth，不用删账号或帖子。
 
@@ -41,7 +33,7 @@ annulo run social/facebook.setMode --input '{"channel_id":"<账号 id>","mode":"
 2. 在 Meta 授权页确认 Facebook 账号和公共主页，完成后回到 Annulo，页面会自动更新，也可点「刷新授权状态」。
 3. 选择明确的 Facebook 账号，再点 **选择公共主页**，勾选项目要运营的主页并添加。只列出具有发布任务权限的主页。
 4. 已有主页重新绑定时只列出这个主页，沿用原账号 id 和帖子；原浏览器 profile 保留。其它主页的连接方式不随之改变。
-5. 点击 **立即采集** 确认能读到主页数据，之后可按原审核流程发文字和图文帖（图片支持需 social 0.8.1）。视频需要在「连接方式」中选择浏览器方式并登录。
+5. 点击 **立即采集** 确认能读到主页数据，之后可按原审核流程发文字和图文帖（图片支持需 social 0.8.1）。
 
 插件从指定的 `ctx.oauth('facebook', { account })` 取 User token，再从 `/me/accounts` 取 Page token；不将任一 token 写入项目表或主页选择结果。绑定时重新读取 Meta 权限和主页资料；断开指定账号后报重新授权，不自动改用其它账号或测试 Page Token。
 
@@ -56,7 +48,7 @@ annulo run social/facebook.setMode --input '{"channel_id":"<账号 id>","mode":"
 - [Meta Photos API](https://developers.facebook.com/docs/graph-api/reference/page/photos/) 要求 JPEG、PNG、GIF、BMP、TIFF，单张不超过 4 MB。本机上传在发请求前校验类型和大小；公开地址由 Meta 校验。
 - `social_posts.facebook_api_state` 只保存本次内容、已上传图片 ID 和尝试时间，不保存 token。部分上传失败保留已上传图片；失败重试接着上传。尚未发送发布请求的记录，修改正文、图片或目标主页后重新上传；已有结果待确认的尝试始终保留原始内容，修改草稿不能绕过核对。超过 23 小时的未发布图片会重传（Meta 暂存约 24 小时）。
 - 发布请求的结果不确定时先查询帖子，同时比对正文和图片 ID，找到原帖子就恢复成功状态。未找到时保留失败，避免自动再发一条；`social/social.publish` 的 `check_only: true` 只核对上次结果，不上传或发布（即使同时传入确认参数也一样）。文章发布记录和社媒帖子列表显示上次尝试时间、正文、图片数量及原目标主页链接；点击「确认未发布后重试」，必须勾选已检查主页，才会传入 `confirm_unpublished: true`。未找到并不代表未发布，自动排期和普通重试仍不会重复发帖。草稿修改后若找到原帖，发布记录恢复实际已发内容；确认未发才按当前草稿重试。普通 Meta 4xx 拒绝可直接重试，继续复用已上传图片。
-- 排期仍由 Annulo 到点执行同一发布流程，不提前在 Meta 创建定时帖。视频继续使用浏览器通道。
+- 排期仍由 Annulo 到点执行同一发布流程，不提前在 Meta 创建定时帖。
 
 ## 自动化验证
 

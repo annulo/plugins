@@ -1,3 +1,4 @@
+import { managedRequest } from './_meta_access'
 import { L } from './_i18n'
 import { mediaHostInput } from './_instagram_assets'
 
@@ -18,7 +19,7 @@ async function checked(ctx: any, connectionId: string, assetId: string) {
   const connections = await ctx.connections.list('instagram')
   const source = connections.find((c: any) => c.id === connectionId)
   assetOf(ctx, source, assetId)
-  const connection = await ctx.connections.request('instagram', { connection_id: connectionId, asset_id: assetId, operation: 'check', operation_id: `check_${Date.now()}` })
+  const connection = await managedRequest(ctx, { connection_id: connectionId, asset_id: assetId, operation: 'check', operation_id: `check_${Date.now()}` })
   if (connection.id !== source.id || connection.grant_id !== source.grant_id) throw new Error('Instagram connection identity changed')
   return { connection, asset: assetOf(ctx, connection, assetId) }
 }

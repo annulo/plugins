@@ -1,3 +1,4 @@
+import { checkMetaError, checkPause } from './_meta_access'
 // Threads 官方 API（graph.threads.com）。口令是 Threads 用户口令（Meta 应用的 Threads 用例生成，TH 开头），
 // 存在本机密钥 THREADS_USER_TOKEN_<Threads 用户 id>，不进表、不进函数参数。和 Instagram / Facebook 的口令、主机都不通用。
 // 文件名以 _ 开头：只给别的文件 import。
@@ -52,11 +53,15 @@ export async function tokenOf(ctx: any, ch: { platform_uid?: string; api_credent
   if (typeof ctx.oauth !== 'function') throw new ThreadsError(L(ctx, '这个 Annulo 版本没有 Threads 官方授权，请先更新 Annulo。', 'This Annulo version has no Threads authorization; update Annulo first.'), 'expired')
   let token: unknown
   try { token = await ctx.oauth('threads', { account: numericId(ch.oauth_account || ch.platform_uid) }) }
-  catch { throw new ThreadsError(L(ctx, 'Threads 授权已断开或过期：到账号的「管理连接」重新授权。', 'Threads authorization is disconnected or expired; authorize again in Manage connection.'), 'expired') }
+  catch (e: any) {
+    checkMetaError(ctx, 'threads', e?.message)
+    throw new ThreadsError(L(ctx, 'Threads 授权已断开或过期：到账号的「管理连接」重新授权。', 'Threads authorization is disconnected or expired; authorize again in Manage connection.'), 'expired')
+  }
   return cleanToken(ctx, token)
 }
 
 export async function request(ctx: any, path: string, token: string, params: Record<string, string> = {}, method = 'GET'): Promise<any> {
+  if (method !== 'GET') checkPause(ctx)
   const encoded = Object.entries(params).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
   let response: Response
   try {
@@ -77,6 +82,7 @@ export async function request(ctx: any, path: string, token: string, params: Rec
   if (!response.ok || body.error) {
     const code = Number.isSafeInteger(body.error?.code) ? body.error.code : 0
     const subcode = Number.isSafeInteger(body.error?.error_subcode) ? body.error.error_subcode : 0
+    checkMetaError(ctx, 'threads', body.error?.message, code, subcode)
     // 平台给的 error_user_msg / message 是给人看的说明，不含口令；截短了带上，方便知道为什么被拒（链接超限、图片抓不到…）
     const said = safeMetaMessage(body.error?.error_user_msg || body.error?.message)
     const expired = code === 190 || response.status === 401

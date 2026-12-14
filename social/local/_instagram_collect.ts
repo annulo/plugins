@@ -1,3 +1,4 @@
+import { managedRequest } from './_meta_access'
 // Instagram 官方 API（Instagram Login 口令）读自己的帖子和数据，给 instagram.collect 用。
 //   帖子列表 GET /<IG id>/media：自带点赞数、评论数（instagram_business_basic 就能读）；
 //   每条帖子 GET /<media id>/insights：播放、收藏、分享（要 instagram_business_manage_insights）。
@@ -54,7 +55,7 @@ export async function readApi(ctx: any, ch: any, pages: number): Promise<{ posts
         else if (item.name === 'shares') p.shares = v
       }
     } catch (e: any) {
-      if (e?.expired || e?.kind === 'network') throw e
+      if (e?.metaPaused || e?.expired || e?.kind === 'network') throw e
       // 没有 insights 权限：后面的也不用试了，只留列表里的点赞、评论
       if (e?.kind === 'permission') { insights_missing = true; break }
       // 别的（比如某种老帖子不支持某个指标）：这条只留点赞、评论
@@ -68,7 +69,7 @@ export async function readApi(ctx: any, ch: any, pages: number): Promise<{ posts
  * 首版只申请 instagram_basic，没有 insights：只有点赞、评论（列表自带），播放、收藏、分享不写（不当成 0）。
  */
 export async function readManaged(ctx: any, ch: any, pages: number): Promise<{ posts: ApiPost[]; followers?: number; insights_missing: boolean }> {
-  const call = (operation: string, input: Record<string, unknown> = {}) => ctx.connections.request('instagram', { connection_id: ch.instagram_connection_id, asset_id: ch.instagram_user_id, operation, operation_id: `read_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`, input })
+  const call = (operation: string, input: Record<string, unknown> = {}) => managedRequest(ctx, { connection_id: ch.instagram_connection_id, asset_id: ch.instagram_user_id, operation, operation_id: `read_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`, input })
   const me = await call('account.get')
   if (String(me?.id ?? '') !== String(ch.instagram_user_id)) throw new InstagramError('The Instagram connection returned another account', 'permission')
   const posts: ApiPost[] = []

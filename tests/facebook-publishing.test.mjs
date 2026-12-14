@@ -28,6 +28,7 @@ function context(images = [], extra = {}) {
   ])
   const writes = []
   return { locale: 'en', rows, writes, progress: () => {}, secrets: { get: () => pageToken }, db: {
+    query: () => ({ list: [] }),
     get: (_table, id) => rows.get(id),
     update: (table, id, patch) => { writes.push({ table, id, patch }); rows.set(id, { ...rows.get(id), ...patch }) },
   } }
@@ -343,7 +344,7 @@ test('invalid image references and excessive image counts fail before any Meta r
 
 test('approval, duplicate-publishing and video guards are preserved', async () => {
   globalThis.fetch = () => { throw new Error('Unexpected Meta request') }
-  for (const [extra, reason] of [[{ status: 'draft' }, /isn't approved/], [{ status: 'published' }, /already published/], [{ video: 'https://example.com/a.mp4' }, /browser channel for video/]]) {
+  for (const [extra, reason] of [[{ status: 'draft' }, /isn't approved/], [{ status: 'published' }, /already published/], [{ video: 'https://example.com/a.mp4' }, /remove the video/]]) {
     await assert.rejects(publish(context([imageA], extra)), reason)
   }
 })

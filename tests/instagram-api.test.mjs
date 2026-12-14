@@ -26,7 +26,7 @@ const receiptPath = `instagram-api-tests/${container}.json`
 function context() {
   const files = new Map()
   let revision = 0
-  return { locale: 'en', workspace: { annulo_api: 59 }, files,
+  return { locale: 'en', db: { query: () => ({ list: [] }) }, workspace: { annulo_api: 59 }, files,
     secrets: { get(name) { assert.equal(name, `INSTAGRAM_USER_TOKEN_${account.account_id}`); return token } },
     fs: {
       stat(path) { const f = files.get(path); return f ? { etag: f.etag } : null },

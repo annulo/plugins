@@ -21,6 +21,7 @@ function context(channel = {}, post = {}) {
   }
   const writes = []
   return { locale: 'en', rows, writes, secrets: { get: () => token }, db: {
+    query: () => ({ list: [] }),
     get: (table, id) => rows[table]?.id === id ? rows[table] : undefined,
     update: (table, id, patch) => { assert.equal(rows[table].id, id); writes.push({ table, patch }); Object.assign(rows[table], patch) },
   } }

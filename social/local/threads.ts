@@ -1,3 +1,4 @@
+import { requireMetaAccess } from './_meta_access'
 import { L } from './_i18n'
 import { linkInBody, pickImages, planPatch, sourceOf } from './_source'
 import { TH, mediaOf, postText, problems, threadsLen, topicOf, type MediaItem } from './_threads_spec'
@@ -141,6 +142,7 @@ function postProblems(ctx: any, p: Post, ch: any): string[] {
 
 /** 页面先把粘贴的口令写进临时密钥（THREADS_USER_TOKEN_PENDING），这里问出它是哪个账号：{ account_id, username } */
 export async function identifyToken(input: { secret: string }, ctx: any) {
+  requireMetaAccess(ctx)
   return identify(ctx, input?.secret)
 }
 
@@ -158,6 +160,7 @@ function mediaHost(ctx: any, value: string | undefined, old: any) {
  * 同一个 Threads 账号不重复添加；已有账号换口令时账号 id 必须一样。
  */
 export async function login(input: { channel_id?: string; mode?: string; account?: string; account_id?: string; username?: string; media_host?: string }, ctx: any) {
+  requireMetaAccess(ctx)
   const old = input?.channel_id ? channel(ctx, input.channel_id) : null
   if (input?.mode === 'oauth') return loginOAuth(ctx, old, input)
   if (input?.mode === 'browser') throw new Error(L(ctx, 'Threads 只能用官方 API 连接：粘贴 Threads 口令', 'Threads connects through the official API only: paste a Threads token'))
@@ -203,6 +206,7 @@ async function loginOAuth(ctx: any, old: any, input: { account?: string; media_h
 
 /** 检测口令还能不能用（不发东西），写回 login_status */
 export async function checkLogin(input: { channel_id: string }, ctx: any) {
+  requireMetaAccess(ctx)
   const ch = channel(ctx, input?.channel_id)
   try {
     const account = identity(ch)
@@ -291,6 +295,7 @@ async function waitReady(ctx: any, id: string, token: string, video: boolean) {
 
 /** 发布一条（要先审核通过，排期到点也走这里）。check_only 只核对上次的结果，不发 */
 export async function publish(input: { post_id: string; check_only?: boolean }, ctx: any) {
+  requireMetaAccess(ctx)
   const p: Post | null = ctx.db.get('social_posts', input?.post_id)
   if (!p) throw new Error(L(ctx, '没有这条帖子：', 'No such post: ') + input?.post_id)
   const ch = channel(ctx, p.channel_id)
@@ -424,6 +429,7 @@ function insightsError(ctx: any, e: any) {
  * 插件发的按 post_id 对上，没记下 id 的按正文对上；在 Threads 上直接发的记成 source=platform 的已发布帖子。转发别人的（REPOST_FACADE）跳过。
  */
 export async function collect(input: { channel_id?: string; pages?: number }, ctx: any) {
+  requireMetaAccess(ctx)
   const chs = input?.channel_id ? [channel(ctx, input.channel_id)] : ctx.db.query('social_accounts', { where: { type: 'threads' }, limit: 100 }).list
   const out: any[] = []
   for (const ch of chs) {

@@ -169,7 +169,7 @@ test('managed collection reads account.get and media.list only; no insights mean
  const { readManaged } = await import(pathToFileURL(join(d,'c.mjs')))
  rmSync(d,{recursive:true,force:true})
  const calls=[]
- const ctx={connections:{request:async(p,i)=>{calls.push(i);if(i.operation==='account.get')return {id:'1784001',username:'creator',followers_count:120}
+ const ctx={db:{query:()=>({list:[]})},connections:{request:async(p,i)=>{calls.push(i);if(i.operation==='account.get')return {id:'1784001',username:'creator',followers_count:120}
   if(!i.input.after)return {data:[{id:'18001',caption:'Hi',permalink:'https://www.instagram.com/p/A/',timestamp:'2026-11-20T01:00:00+0000',like_count:5,comments_count:2}],next_cursor:'C2'}
   return {data:[{id:'18000',caption:'Old',permalink:'https://www.instagram.com/p/B/',timestamp:'2026-11-19T01:00:00+0000'}],next_cursor:''}}}}
  const r=await readManaged(ctx,{instagram_connection_id:'igc_one',instagram_user_id:'1784001'},3)

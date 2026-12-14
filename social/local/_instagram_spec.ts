@@ -4,15 +4,15 @@ import { L } from './_i18n'
 import { withTags } from './_source'
 
 export const IG = {
-  // 文案上限 2200 字符、话题最多 30 个；必须至少 1 张图或 1 个视频（文章没图时用 cover_text 生成文字封面）
+  // 文案上限 2200 字符、话题最多 30 个；必须至少 1 张图或 1 个视频
   textMax: 2200,
   foldAt: 125,
   imagesMin: 1,
-  imagesMax: 10,
+  imagesMax: 1,
   tagsMax: 30,
-  // 视频帖（social_posts.video）发成 Reel：Reels 一般最长 3 分钟（部分账号能到 15 分钟）；Annulo 的 b.upload 上限 2GB。时长函数里拿不到，只作提示
+  // 视频帖（social_posts.video）发成 Reel：Reels 一般最长 3 分钟（部分账号能到 15 分钟）；本机上传上限 300 MB。时长函数里拿不到，只作提示
   videoMaxMinutes: 3,
-  videoMaxMB: 2048,
+  videoMaxMB: 300,
   minIntervalMinutes: 60,
   dailyMax: 5,
 }
@@ -22,7 +22,7 @@ export function postText(body: string, tags: string[]) {
   return withTags(body, tags) // 正文里已经有的话题不重复接（_source.ts）
 }
 
-/** 视频字段是不是能直接交给 b.upload 的：http(s) 地址、本机上传的 /_annulo/uploaded/…，或者 local:<名字> 的本机文件、内容文件夹里文件的引用（ctx.fs.ref 给的 folder:… / work:…） */
+/** 视频字段是不是能用于视频上传 的：http(s) 地址、本机上传的 /_annulo/uploaded/…，或者 local:<名字> 的本机文件、内容文件夹里文件的引用（ctx.fs.ref 给的 folder:… / work:…） */
 export const isVideoRef = (v: any) => /^(https?:\/\/|\/_(annulo|shuttle)\/uploaded\/|local:|folder:|work:)\S+/.test(String(v ?? '').trim())
 
 /** 检查必填内容和素材；暂不按字符数拦截，平台常量仅供参考。 */
@@ -35,7 +35,7 @@ export function problems(d: { body?: string; tags?: string[]; images?: string[];
     if (!isVideoRef(d.video)) out.push(L(ctx, '视频要是资料库里的地址（http / https）或本机文件（local:…）', 'The video must be a Library URL (http / https) or a local file (local:…)'))
     return out
   }
-  if ((d.images?.length ?? 0) < IG.imagesMin && !d.cover) out.push(L(ctx, 'Instagram 必须配图或视频：文章里没有图，写一句 cover_text 生成文字封面，或者选一个视频', 'Instagram needs an image or a video: the article has none, so write a cover_text for a text cover, or pick a video'))
+  if ((d.images?.length ?? 0) < IG.imagesMin) out.push(L(ctx, '请为 Instagram 选择一张 JPEG 图片或一个视频', 'Choose one JPEG image or one video for Instagram'))
   if (d.images && d.images.length > IG.imagesMax) out.push(L(ctx, `图片 ${d.images.length} 张，最多 ${IG.imagesMax} 张`, `${d.images.length} images; max ${IG.imagesMax}`))
   return out
 }

@@ -1,3 +1,4 @@
+import { requireMetaAccess } from './_meta_access'
 import { L } from './_i18n'
 import { Account, AccountInput, accountInput, containerStatus, imageInput, mediaInfo, numericId, request, tokenFor, verify, videoInput } from './_instagram_api'
 
@@ -65,6 +66,7 @@ function save(ctx: any, saved: Saved): void {
 /** Read only: validates both the expected ID and username, never returns a token.
  * This does not claim that publishing permission has been granted. */
 export async function verifyAccount(input: AccountInput, ctx: any) {
+  requireMetaAccess(ctx)
   const account = accountInput(input)
   await verify(ctx, account, tokenFor(ctx, account.account_id))
   return { ...account, verified: true, publishing_verified: false, login: 'instagram', required_permissions: ['instagram_business_basic', 'instagram_business_content_publish'] }
@@ -73,6 +75,7 @@ export async function verifyAccount(input: AccountInput, ctx: any) {
 /** Creates an unpublished, single-image container. Meta fetches image_url.
  * Repeating this call creates another unpublished container, never a post. */
 export async function prepareImage(input: AccountInput & { image_url: string; caption: string; media_source?: string }, ctx: any) {
+  requireMetaAccess(ctx)
   runtime(ctx)
   const account = accountInput(input)
   const content = imageInput(ctx, input.image_url, input.caption)
@@ -94,6 +97,7 @@ export async function prepareImage(input: AccountInput & { image_url: string; ca
  * and processes it for a while: poll checkImage until FINISHED before publishing.
  * share_to_feed keeps the Reel on the profile grid, like a normal post. */
 export async function prepareVideo(input: AccountInput & { video_url: string; caption: string; media_source?: string }, ctx: any) {
+  requireMetaAccess(ctx)
   runtime(ctx)
   const account = accountInput(input)
   const content = videoInput(ctx, input.video_url, input.caption)
@@ -114,6 +118,7 @@ export async function prepareVideo(input: AccountInput & { video_url: string; ca
  * Persist the attempt BEFORE POST. Any interruption after that is check-only:
  * even an API rejection needs inspection, not an automatic second POST. */
 export async function publishImage(input: { container_id: string; confirm_publish: boolean }, ctx: any) {
+  requireMetaAccess(ctx)
   const saved = load(ctx, input.container_id)
   const r = saved.receipt
   if (input.confirm_publish !== true) throw new Error(L(ctx, '先确认记录里的账号、配图和正文，再传 confirm_publish: true。', 'Review the saved account, media and caption, then pass confirm_publish: true.'))
@@ -142,6 +147,7 @@ export async function publishImage(input: { container_id: string; confirm_publis
 /** GET requests only. PUBLISHED confirms the container even if the publishing
  * response was lost. Never guess a media ID by matching captions/timestamps. */
 export async function checkImage(input: { container_id: string }, ctx: any) {
+  requireMetaAccess(ctx)
   const saved = load(ctx, input.container_id)
   const r = saved.receipt
   const token = tokenFor(ctx, r.account_id)

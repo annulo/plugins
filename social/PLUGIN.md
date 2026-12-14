@@ -1,6 +1,6 @@
 # 社媒插件（social）
 
-管 X、LinkedIn、Facebook、Instagram、Threads、YouTube、小红书、抖音、B 站、知乎的账号和帖子：默认用本机浏览器登录（`ctx.browser`，登录态只在这台电脑上），Facebook 公共主页和 Instagram 专业账号也可选官方 API 通道，Threads 只走官方 API，
+管 X、LinkedIn、Facebook、Instagram、Threads、YouTube、小红书、抖音、B 站、知乎的账号和帖子：Facebook 公共主页、Instagram 专业账号和 Threads 仅通过官方 API 操作，其他平台使用本机浏览器。
 把内容改写成各平台的帖子，审核后发布或排期，手动采集互动数据和粉丝数，平台改版导致发布、采集失败时交给助手修。
 
 插件只管社媒这一段；**内容从哪来、页面怎么排是模板的事**。这份说明写给助手：项目要用社媒时照这里接。
@@ -52,9 +52,19 @@
 | `social.createDraftBatch({ drafts })` | 不经内容、手动新建几条待审稿（X、B 站视频） |
 | `stats.summary({ channel_id, days })` | 一个账号近 N 天的概览：发布数、粉丝增量、互动增量、帖子列表 |
 
-Facebook 公共主页 API 通道与原浏览器通道并存，按账号的 `auth_mode` 分流；个人主页仍走浏览器。操作见 [Facebook API 授权与测试说明](docs/facebook-api.md)。启用 Annulo 的 `facebook` OAuth provider 后，`social.login({ type: 'facebook', mode: 'api', account: '<连接账号 ID>', channel_id?: '<已有主页账号 ID>' })` 返回可选主页，页面用 `ChooseAccounts` 调 `social.addChosen`。已有主页沿用 id，只重新绑定当前目标，原浏览器登录保留；其它 API 主页不被浏览器重登覆盖。User/Page token 都不写进项目表，绑定的 OAuth 账号断开时必须重连。
+### Meta 应用访问
 
-Instagram 专业账号用 `social.login({ type: 'instagram', mode: 'api', account_id, username, media_host? })` 接入，凭据预先保存到 `INSTAGRAM_USER_TOKEN_<account_id>`；令牌不传入函数参数。`media_host` 是包含 `api_host/project_id/site_id` 的 JSON 字符串，指定本机 JPEG 上传到哪个已连接的 Creght 素材库。账号已有浏览器记录时按用户名复用，独立保存 Instagram Login ID。`social/instagram.checkLogin` 检测授权，`social/social.publish` 按 `auth_mode` 分流，API 目前支持单张 JPEG 或一个视频（发成 Reel，`video` 有值时）立即发布；本机视频发布时传到同一个素材库（`ctx.file` 流式上传，最大 300 MB），公开 https 视频地址原样给 Meta；详情见 [Instagram API 接入说明](docs/instagram-api.md)。
+Facebook、Instagram 和 Threads 的登录授权由用户完成。不得操作开发者后台创建应用、生成口令或自动操作社媒网页。以前的网页账号和帖子保留，重新授权后才能发布与采集。Facebook 仅支持公共主页文字和图片，Instagram 支持单张 JPEG 或一条 Reel。
+
+收到应用停用信号时，插件在项目的 `social_meta_access` 表中记录来源和错误码，暂停三个 Meta 平台的后续操作，包括手动口令和托管连接。项目可能无法知道子应用和口令对应的主应用，因此采用项目范围。升级后首次操作前也检查已有失败记录。普通授权过期或权限不足不会触发此暂停。排期失败后请先核对结果，不自动重发。
+
+用户确认 Meta 已恢复访问并已检查待发排期后，才可调用 `social/social.resumeMeta({ confirmed: true })` 清除本项目暂停记录。此操作不会打开定时任务，也不会重发失败帖子。已启用的排期仍按原时间运行。其他项目独立处理。
+
+### Facebook 和 Instagram 授权
+
+Facebook 公共主页只使用 Graph API。操作见 [Facebook API 授权与测试说明](docs/facebook-api.md)。启用 Annulo 的 `facebook` OAuth provider 后，`social.login({ type: 'facebook', mode: 'api', account: '<连接账号 ID>', channel_id?: '<已有主页账号 ID>' })` 返回可选主页，页面用 `ChooseAccounts` 调 `social.addChosen`。已有主页沿用 id，只重新绑定当前目标，保留原有帖子。User/Page token 都不写进项目表，绑定的 OAuth 账号断开时必须重连。
+
+Instagram 专业账号用 `social.login({ type: 'instagram', mode: 'api', account_id, username, media_host? })` 接入，凭据预先保存到 `INSTAGRAM_USER_TOKEN_<account_id>`；令牌不传入函数参数。`media_host` 是包含 `api_host/project_id/site_id` 的 JSON 字符串，指定本机 JPEG 上传到哪个已连接的 Creght 素材库。账号已有浏览器记录时按用户名复用，独立保存 Instagram Login ID。`social/instagram.checkLogin` 检测授权，`social/social.publish` 目前支持单张 JPEG 或一个视频（发成 Reel，`video` 有值时）立即发布；本机视频发布时传到同一个素材库（`ctx.file` 流式上传，最大 300 MB），公开 https 视频地址原样给 Meta；详情见 [Instagram API 接入说明](docs/instagram-api.md)。
 
 API 发布会回写媒体 ID 和永久链接；超时后使用 `social/social.publish({ post_id, check_only: true })` 只读核对，不能删除记录后重发。`instagram_api_state` 和工作目录 `instagram-api-posts/` 保存发布阶段，原子目录锁防止并发重复提交。`social/instagram.preparePublication({ post_id })` 只准备图片 / Reel 容器、不公开发帖，供验收使用。采集走 `social.collect`（`_instagram_collect.ts`）：帖子列表带点赞、评论，每条 insights 读播放、收藏、分享（要 `instagram_business_manage_insights`，没有时只采点赞、评论，结果带 `insights_missing` 和提示），粉丝数读 `/me`；以前浏览器方式采到的帖子按链接短码对上、改记媒体 id。排期也能用：Instagram API 自己不支持定时，到点由 Annulo 调 `social.publishScheduled` 提交（电脑要开着）。API 多图、视频封面、平台删除和令牌自动刷新尚未接入；不回退到浏览器。独立 `instagram_test.*` 入口保留作诊断。
 

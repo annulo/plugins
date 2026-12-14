@@ -1,3 +1,4 @@
+import { checkMetaError, checkPause } from './_meta_access'
 import { L } from './_i18n'
 import { Expired } from './_health'
 import { FB } from './_facebook_spec'
@@ -19,6 +20,7 @@ function graphError(ctx: any, body: any, status: number, token: string): Error {
   const message = String(e?.message || `HTTP ${status}`).split(token).join('[redacted]').slice(0, 500)
   const code = Number(e?.code) || 0
   const subcode = Number(e?.error_subcode) || 0
+  checkMetaError(ctx, 'facebook', message, code, subcode)
   const detail = `Facebook Graph API: ${message}${code ? ` (${code}${subcode ? `/${subcode}` : ''})` : ''}`
   const kind = code === 190 || status === 401 ? 'expired'
     : code === 368 || /access blocked|temporarily blocked|restricted/i.test(message) ? 'restricted'
@@ -37,6 +39,7 @@ function graphError(ctx: any, body: any, status: number, token: string): Error {
 }
 
 async function request(ctx: any, path: string, token: string, init: { method?: string; params?: Record<string, string>; body?: Record<string, string> } = {}): Promise<any> {
+  if (init.method && init.method !== 'GET') checkPause(ctx)
   if (!token) throw new Expired(L(ctx, '缺少 Facebook 授权，请重新连接。', 'Facebook authorization is missing; reconnect.'))
   const query = Object.entries(init.params ?? {}).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
   const response = await fetch(GRAPH + path + (query ? `?${query}` : ''), {
@@ -63,7 +66,12 @@ export function canPublish(page: ApiPage): boolean {
 }
 
 export async function oauthPages(ctx: any, account = ''): Promise<ApiPage[]> {
-  const token = await ctx.oauth('facebook', account ? { account } : {})
+  let token: string
+  try { token = await ctx.oauth('facebook', account ? { account } : {}) }
+  catch (e: any) {
+    checkMetaError(ctx, 'facebook', e?.message)
+    throw e
+  }
   const pages: ApiPage[] = []
   let after = ''
   for (let i = 0; i < 10; i++) {
@@ -259,6 +267,7 @@ async function localPhoto(ctx: any, source: string, token: string, endpoint: str
   if (/[\r\n"\\]/.test(token)) throw new Error(L(ctx, 'Facebook 授权凭据格式无效，请重新连接', 'Invalid Facebook credential; reconnect'))
   let unix = false
   try { unix = (await ctx.exec('sh', ['-c', 'command -v curl >/dev/null && command -v base64 >/dev/null'])).code === 0 } catch {}
+  checkPause(ctx)
   const script = 'plugins/social/scripts/facebook-upload-photo'
   const result = await ctx.exec(unix ? 'sh' : 'powershell.exe', unix ? [script + '.sh', endpoint, contentType] : ['-NoProfile', '-NonInteractive', '-File', script + '.ps1', endpoint, contentType], {
     input: base64(bytes), env: { ANNULO_FACEBOOK_PAGE_TOKEN: token }, timeout: 150_000,
